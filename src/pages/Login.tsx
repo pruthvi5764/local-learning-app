@@ -104,6 +104,7 @@ export default function Login() {
 
     const handleGoogleLogin = async () => {
         setLoading(true);
+        setError("");
         try {
             const provider = new GoogleAuthProvider();
             const result = await signInWithPopup(auth, provider);
@@ -111,7 +112,20 @@ export default function Login() {
             setUser({ uid, email, displayName, photoURL });
             navigate("/");
         } catch (err: any) {
-            setError(err.message);
+            console.error("Google Sign-In Error:", err);
+
+            // Provide specific error messages
+            if (err.code === 'auth/unauthorized-domain') {
+                setError("This domain is not authorized. Please add your Vercel domain to Firebase Console → Authentication → Settings → Authorized domains");
+            } else if (err.code === 'auth/popup-blocked') {
+                setError("Popup was blocked. Please allow popups for this site and try again.");
+            } else if (err.code === 'auth/popup-closed-by-user') {
+                setError("Sign-in cancelled. Please try again.");
+            } else if (err.code === 'auth/network-request-failed') {
+                setError("Network error. Please check your internet connection.");
+            } else {
+                setError(`Authentication failed: ${err.message || 'Unknown error'}`);
+            }
         } finally {
             setLoading(false);
         }
