@@ -73,3 +73,107 @@ export interface AppState {
     cacheLesson: (topicId: string, content: string) => void;
     saveNote: (topicId: string, content: string) => void;
 }
+
+// YouTube AI Service Types
+export interface YouTubeVideo {
+    id: string;
+    title: string;
+    description: string;
+    channelTitle: string;
+    channelId: string;
+    thumbnailUrl: string;
+    publishedAt: string;
+    viewCount?: number;
+    likeCount?: number;
+    duration?: string;
+    relevanceScore?: number;
+}
+
+export interface VideoSearchResult {
+    videos: YouTubeVideo[];
+    source: 'api' | 'ai' | 'fallback';
+    query: string;
+}
+
+// Enhancement 1: Video Transcript Analysis
+export interface VideoTranscript {
+    videoId: string;
+    language: string;
+    text: string;
+    segments: TranscriptSegment[];
+    relevanceScore?: number;
+    fetchedAt: number;
+}
+
+export interface TranscriptSegment {
+    text: string;
+    start: number; // seconds
+    duration: number; // seconds
+}
+
+// Enhancement 2: User Feedback System
+export interface VideoFeedback {
+    videoId: string;
+    rating: number; // 1-5 stars
+    completed: boolean;
+    watchTime: number; // seconds watched
+    helpful: boolean;
+    timestamp: number;
+    topicId?: string;
+}
+
+// Enhancement 3: Playlist Generation
+export interface LearningPlaylist {
+    id: string;
+    topic: string;
+    videos: PlaylistVideo[];
+    totalDuration: number; // total minutes
+    difficulty: 'beginner' | 'intermediate' | 'advanced';
+    createdAt: number;
+    completedVideos: number;
+}
+
+export interface PlaylistVideo {
+    videoId: string;
+    order: number;
+    title: string;
+    duration: number; // minutes
+    difficulty: 'beginner' | 'intermediate' | 'advanced';
+    isCompleted: boolean;
+}
+
+// Enhancement 4: Multi-Language Support
+export interface LanguagePreference {
+    primary: string; // ISO 639-1 code (e.g., 'en', 'es', 'fr')
+    fallback: string[];
+    subtitlesAcceptable: boolean;
+}
+
+export interface VideoLanguageInfo {
+    videoId: string;
+    audioLanguage: string;
+    subtitleLanguages: string[];
+    detectedAt: number;
+}
+
+// Enhancement 5: Video Quality Assessment
+export interface VideoQuality {
+    videoId: string;
+    audioScore: number; // 0-100
+    visualScore: number; // 0-100
+    productionScore: number; // 0-100
+    overallScore: number; // 0-100
+    resolution: string; // e.g., '1080p', '720p'
+    assessedAt: number;
+}
+
+// Video Progress Tracking
+export interface VideoProgress {
+    videoId: string;
+    currentTime: number; // seconds
+    duration: number; // seconds
+    percentage: number; // 0-100
+    lastWatched: number; // timestamp
+    completed: boolean;
+}
+

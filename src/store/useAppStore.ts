@@ -1,7 +1,7 @@
 
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import type { Category, UserProgress, Badge, LessonContent, Note } from '../types';
+import type { Category, UserProgress, Badge, LessonContent, Note, VideoFeedback, LearningPlaylist, LanguagePreference } from '../types';
 
 export interface User {
     uid: string;
@@ -26,18 +26,31 @@ interface AppState {
         apiKey: string;
         model: string;
         baseUrl?: string;
+        youtubeApiKey?: string; // YouTube Data API v3 key for enhanced video search
     };
+
+    // Enhancement states
+    videoFeedback: Record<string, VideoFeedback>; // videoId -> feedback
+    learningPlaylists: LearningPlaylist[];
+    languagePreference: LanguagePreference;
 
     setTheme: (theme: 'light' | 'dark') => void;
     setAISettings: (settings: Partial<AppState['aiSettings']>) => void;
     setActiveCategory: (id: string | null) => void;
     setActiveTopic: (id: string | null) => void;
 
+    // Enhancement actions
+    addVideoFeedback: (feedback: VideoFeedback) => void;
+    createPlaylist: (playlist: LearningPlaylist) => void;
+    updatePlaylistProgress: (playlistId: string, videoId: string, completed: boolean) => void;
+    setLanguagePreference: (preference: Partial<LanguagePreference>) => void;
+
     addCategory: (category: Category) => void;
     markSubTopicCompleted: (categoryId: string, topicId: string, subTopicId: string) => void;
     updateLearningTime: (minutes: number) => void;
     addXP: (amount: number) => void;
     cacheLesson: (topicId: string, content: string, videoId?: string) => void;
+    clearLessonCache: (topicId?: string) => void;
     saveNote: (topicId: string, content: string) => void;
 
     loadFromCloud: (uid: string) => Promise<void>;
@@ -98,6 +111,15 @@ export const useAppStore = create<AppState>()(
                 provider: 'gemini',
                 apiKey: '',
                 model: 'gemini-pro',
+            },
+
+            // Enhancement initial states
+            videoFeedback: {},
+            learningPlaylists: [],
+            languagePreference: {
+                primary: 'en',
+                fallback: ['en'],
+                subtitlesAcceptable: true,
             },
 
             setTheme: (theme) => set({ theme }),
@@ -191,6 +213,19 @@ export const useAppStore = create<AppState>()(
                 }));
             },
 
+            clearLessonCache: (topicId) => {
+                set((state) => {
+                    if (topicId) {
+                        // Clear specific lesson
+                        const { [topicId]: _, ...rest } = state.lessonCache;
+                        return { lessonCache: rest };
+                    } else {
+                        // Clear all lessons
+                        return { lessonCache: {} };
+                    }
+                });
+            },
+
             saveNote: (topicId, content) => {
                 set((state) => ({
                     notes: {
@@ -236,7 +271,7 @@ export const useAppStore = create<AppState>()(
             },
 
             syncToCloud: async () => {
-                const { user, categories, userProgress, lessonCache, notes } = get();
+                const { user, categories, userProgress, lessonCache, notes, videoFeedback, learningPlaylists, languagePreference } = get();
                 if (!user) return;
 
                 try {
@@ -248,11 +283,56 @@ export const useAppStore = create<AppState>()(
                         userProgress,
                         lessonCache,
                         notes,
+                        videoFeedback,
+                        learningPlaylists,
+                        languagePreference,
                         lastUpdated: Date.now()
                     }, { merge: true });
                 } catch (error) {
                     console.error("Failed to sync to cloud:", error);
                 }
+            },
+
+            // Enhancement actions implementation
+            addVideoFeedback: (feedback) => {
+                set((state) => ({
+                    videoFeedback: {
+                        ...state.videoFeedback,
+                        [feedback.videoId]: feedback
+                    }
+                }));
+            },
+
+            createPlaylist: (playlist) => {
+                set((state) => ({
+                    learningPlaylists: [...state.learningPlaylists, playlist]
+                }));
+            },
+
+            updatePlaylistProgress: (playlistId, videoId, completed) => {
+                set((state) => ({
+                    learningPlaylists: state.learningPlaylists.map(playlist => {
+                        if (playlist.id !== playlistId) return playlist;
+
+                        const updatedVideos = playlist.videos.map(video =>
+                            video.videoId === videoId ? { ...video, isCompleted: completed } : video
+                        );
+
+                        const completedCount = updatedVideos.filter(v => v.isCompleted).length;
+
+                        return {
+                            ...playlist,
+                            videos: updatedVideos,
+                            completedVideos: completedCount
+                        };
+                    })
+                }));
+            },
+
+            setLanguagePreference: (preference) => {
+                set((state) => ({
+                    languagePreference: { ...state.languagePreference, ...preference }
+                }));
             }
         }),
         {

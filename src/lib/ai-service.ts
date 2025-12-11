@@ -1,6 +1,7 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import type { Topic, Category } from "../types";
 import { useAppStore } from "@/store/useAppStore";
+import { getVideoForTopic as getYouTubeVideo } from "./youtube-ai-service";
 
 // Default/Fallback configuration
 const DEFAULT_GEMINI_KEY = import.meta.env.VITE_GEMINI_API_KEY;
@@ -33,7 +34,7 @@ async function generateWithOpenAI(prompt: string, apiKey: string, modelName: str
       "Authorization": `Bearer ${apiKey}`,
     },
     body: JSON.stringify({
-      model: modelName || "gpt-3.5-turbo",
+      model: modelName || "gpt-4o-mini",
       messages: [{ role: "user", content: prompt }],
       temperature: 0.7,
     }),
@@ -50,7 +51,7 @@ async function generateWithOpenAI(prompt: string, apiKey: string, modelName: str
 
 // --- Main Generator Function ---
 
-async function generateWithFallback(prompt: string): Promise<string> {
+export async function generateWithFallback(prompt: string): Promise<string> {
   const { aiSettings } = useAppStore.getState();
   const { provider, apiKey, model, baseUrl } = aiSettings;
 
@@ -129,7 +130,7 @@ You are an expert programming instructor. Your job is to create a clear, accurat
 - Present the essential ideas in clean bullet points.
 - Keep each point short and understandable.
 
-## 3. Code Examples
+## 3. Code Examples only for coding related topics 
 - Provide **two or more** runnable, real-world examples.
 - Use comments to explain what's happening.
 - If multiple languages apply, choose the most beginner-friendly (default: JavaScript unless topic suggests otherwise).
@@ -212,40 +213,71 @@ export const generateRoadmap = async (topic: string): Promise<Category> => {
   }
 };
 
+export async function generateVideoNotes(topic: string, videoTitle: string): Promise<string> {
+  const prompt = `You are an expert educational AI assistant.
+    
+    The user is watching a video titled: "${videoTitle}"
+    Topic: "${topic}"
+
+    Your task: Create a detailed, downloadable-quality study guide / set of notes based on what would likely be covered in this video.
+    
+    Structure the notes as follows:
+    # ${videoTitle} - Study Notes
+    
+    ## 📌 Key Concepts
+    (List the main ideas)
+
+    ## 💡 Detailed Explanation
+    (Explain the core topics in depth)
+
+    ## 💻 Code Examples (if applicable)
+    (Provide relevant code snippets)
+
+    ## 📝 Summary
+    (Brief wrap-up)
+
+    Make the content educational, accurate, and easy to read.`;
+
+  return generateWithFallback(prompt);
+}
+
 // ... Mock Data Helpers (Keep existing implementations below) ...
 const getMockRoadmap = (topic: string): Category => {
+  const categoryId = topic.toLowerCase().replace(/\s+/g, '-');
+  const timestamp = Date.now(); // Add timestamp for uniqueness
+
   return {
-    id: topic.toLowerCase().replace(/\s+/g, '-'),
+    id: `${categoryId}-${timestamp}`,
     title: topic,
     icon: 'Code',
     totalProgress: 0,
     topics: [
       {
-        id: 'basics',
+        id: `${categoryId}-basics-${timestamp}`,
         title: `${topic} Fundamentals`,
         progress: 0,
         subtopics: [
-          { id: 'intro', title: `Introduction to ${topic}`, isCompleted: false, type: 'explanation' },
-          { id: 'setup', title: 'Setting up Environment', isCompleted: false, type: 'code' },
+          { id: `${categoryId}-intro-${timestamp}`, title: `Introduction to ${topic}`, isCompleted: false, type: 'explanation' },
+          { id: `${categoryId}-setup-${timestamp}`, title: 'Setting up Environment', isCompleted: false, type: 'code' },
         ]
       },
       {
-        id: 'core-concepts',
+        id: `${categoryId}-core-concepts-${timestamp}`,
         title: 'Core Concepts',
         progress: 0,
         subtopics: [
-          { id: 'syntax', title: 'Syntax & Structure', isCompleted: false, type: 'explanation' },
-          { id: 'data-types', title: 'Data Types & Variables', isCompleted: false, type: 'code' },
-          { id: 'control-flow', title: 'Control Flow', isCompleted: false, type: 'example' },
+          { id: `${categoryId}-syntax-${timestamp}`, title: 'Syntax & Structure', isCompleted: false, type: 'explanation' },
+          { id: `${categoryId}-data-types-${timestamp}`, title: 'Data Types & Variables', isCompleted: false, type: 'code' },
+          { id: `${categoryId}-control-flow-${timestamp}`, title: 'Control Flow', isCompleted: false, type: 'example' },
         ]
       },
       {
-        id: 'advanced',
+        id: `${categoryId}-advanced-${timestamp}`,
         title: 'Advanced Topics',
         progress: 0,
         subtopics: [
-          { id: 'functions', title: 'Functions & Modules', isCompleted: false, type: 'explanation' },
-          { id: 'oop', title: 'Object Oriented Programming', isCompleted: false, type: 'code' },
+          { id: `${categoryId}-functions-${timestamp}`, title: 'Functions & Modules', isCompleted: false, type: 'explanation' },
+          { id: `${categoryId}-oop-${timestamp}`, title: 'Object Oriented Programming', isCompleted: false, type: 'code' },
         ]
       }
     ]
@@ -319,60 +351,20 @@ const FALLBACK_VIDEOS: Record<string, string> = {
   'default': 'PkZNo7MFNFg' // Default: FreeCodeCamp JS
 };
 
+/**
+ * Get the best YouTube video for a topic
+ * Now powered by dedicated YouTube AI service with API integration
+ */
 export const getVideoForTopic = async (topic: string): Promise<string> => {
-  // AI often generates fake video IDs, so we'll use curated fallback videos directly
-  console.log('🎥 Getting video for topic:', topic);
-  const videoId = getFallbackVideo(topic);
-  console.log('✅ Using fallback video ID:', videoId);
-  return videoId;
+  console.log('🎥 AI Service: Delegating to YouTube AI service for topic:', topic);
 
-  /* Disabled AI video generation - it returns fake IDs
   try {
-      const prompt = `
-      You are a YouTube search expert. Find ONE real, existing YouTube video that teaches "${topic}".
-      
-      Return ONLY the 11-character video ID (e.g., "dQw4w9WgXcQ").
-      
-      Choose from popular educational channels:
-      - FreeCodeCamp
-      - Traversy Media  
-      - Programming with Mosh
-      - The Net Ninja
-      - Fireship
-      
-      Return ONLY the ID, nothing else.
-      `;
-      
-      const response = await generateWithFallback(prompt);
-      console.log('🎥 Raw AI video response:', response);
-      
-      // Extract video ID from various formats
-      let videoId = response.trim();
-      
-      // If it's a full URL, extract the ID
-      const urlMatch = videoId.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
-      if (urlMatch) {
-          videoId = urlMatch[1];
-      }
-      
-      // Clean up any extra text (remove quotes, spaces, newlines)
-      videoId = videoId.replace(/["\s\n\r]/g, '');
-      
-      // Validate: YouTube video IDs are exactly 11 characters
-      if (videoId.length === 11 && /^[a-zA-Z0-9_-]+$/.test(videoId)) {
-          console.log('✅ Valid video ID from AI:', videoId);
-          return videoId;
-      }
-      
-      // AI failed - use fallback
-      console.warn('⚠️ AI returned invalid ID, using fallback');
-      return getFallbackVideo(topic);
-      
+    // Use the dedicated YouTube AI service for better results
+    return await getYouTubeVideo(topic);
   } catch (error) {
-      console.warn("AI failed to get video, using fallback:", error);
-      return getFallbackVideo(topic);
+    console.error("YouTube AI service failed, using local fallback:", error);
+    return getFallbackVideo(topic);
   }
-  */
 };
 
 function getFallbackVideo(topic: string): string {
