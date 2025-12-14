@@ -2,7 +2,9 @@ export interface SubTopic {
     id: string;
     title: string;
     isCompleted: boolean;
-    type: 'explanation' | 'example' | 'code' | 'exercise' | 'quiz';
+    type: 'explanation' | 'example' | 'code' | 'exercise' | 'quiz' | 'project';
+    estimatedMinutes?: number;
+    description?: string;
 }
 
 export interface Topic {
@@ -11,6 +13,9 @@ export interface Topic {
     subtopics: SubTopic[];
     progress: number; // 0 to 100
     isExpanded?: boolean;
+    description?: string;
+    estimatedTime?: string; // e.g., "2 hours"
+    prerequisites?: string[];
 }
 
 export interface Category {
@@ -177,3 +182,97 @@ export interface VideoProgress {
     completed: boolean;
 }
 
+
+// Community Feed Types
+export interface Comment {
+    id: string;
+    userId: string;
+    userName: string;
+    userAvatar?: string;
+    content: string;
+    timestamp: number;
+}
+
+export type PostType = 'update' | 'learning_milestone' | 'question' | 'resource';
+
+export interface Post {
+    id: string;
+    userId: string;
+    userName: string;
+    userAvatar?: string;
+    content: string;
+    type: PostType;
+    likes: number;
+    hasLiked?: boolean;
+    comments: Comment[];
+    timestamp: number;
+    imageUrl?: string; // Optional image for the post
+    topicTag?: string; // Optional tag linking to a learning topic
+}
+
+export interface ProjectFile {
+    name: string;
+    type: 'file' | 'folder';
+    size?: string;
+    content?: string; // For mock purposes, simplistic content
+    language?: string; // e.g., 'typescript', 'python'
+    updatedAt: Date;
+}
+
+export interface Group {
+    id: string;
+    name: string;
+    topic: string;
+    description: string;
+    members: number;
+    projects: number;
+    imageUrl?: string;
+    isJoined: boolean;
+    hasRequested?: boolean; // New: User has sent a request
+    joinRequests?: string[]; // New: List of user IDs requesting to join
+    repoName?: string; // New: e.g. "group-name/repo"
+    files?: ProjectFile[]; // New: GitHub-style structure
+}
+
+export interface ProjectIdea {
+    id: string;
+    title: string;
+    description: string;
+    authorName: string;
+    authorAvatar?: string;
+    tags: string[];
+    lookingFor: string[]; // e.g. ["Frontend dev", "Designer"]
+    spotsLeft: number;
+    likes: number;
+    hasLiked: boolean;
+    timestamp: number;
+    groupId?: string; // Link to the actual study group/repo
+}
+
+export interface Reel {
+    id: string;
+    videoUrl: string; // YouTube Shorts ID or URL
+    title: string;
+    description: string;
+    authorName: string;
+    likes: number;
+    views: string;
+    tags: string[];
+    linkedProjectId?: string;
+    linkedGroupId?: string;
+}
+
+export interface GroupMessage {
+    id: string;
+    groupId: string;
+    userId: string;
+    userName: string;
+    content: string;
+    type: 'text' | 'note' | 'video';
+    timestamp: number;
+    attachments?: {
+        title: string;
+        url: string;
+        type: 'note' | 'video';
+    }[];
+}

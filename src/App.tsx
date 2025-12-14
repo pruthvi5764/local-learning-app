@@ -11,6 +11,7 @@ import { useAppStore } from "./store/useAppStore";
 import Login from "./pages/Login";
 import Profile from "./pages/Profile";
 import GroupHub from "./pages/GroupHub";
+import CommunityFeed from "./pages/CommunityFeed";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 
 function App() {
@@ -50,10 +51,12 @@ function App() {
             <Route path="/daily" element={<DailyLearning />} />
             <Route path="/profile" element={<Profile />} />
             <Route path="/groups" element={<GroupHub />} />
+            <Route path="/feed" element={<CommunityFeed />} />
           </Route>
 
           {/* LessonView - Full Screen (No Sidebar) */}
           <Route path="/category/:categoryId/topic/:topicId" element={<LessonView />} />
+          <Route path="/category/:categoryId/topic/:topicId/lesson/:subTopicId" element={<LessonView />} />
         </Route>
       </Routes>
     </BrowserRouter>

@@ -122,7 +122,17 @@ export function AISettings() {
                             </div>
                         )}
                         {formData.provider === 'openai' && (
-                            <span>Your key is stored locally in your browser and never sent to our servers.</span>
+                            <div className="flex items-center justify-between">
+                                <span>Key stored locally. Never sent to server.</span>
+                                <a
+                                    href="https://platform.openai.com/api-keys"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-primary hover:underline font-medium flex items-center gap-1"
+                                >
+                                    Get OpenAI Key →
+                                </a>
+                            </div>
                         )}
                     </div>
                 </div>

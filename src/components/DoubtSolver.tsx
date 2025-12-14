@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Loader2, Send, MessageSquare } from "lucide-react";
+import { Loader2, Send } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 
 interface Message {
@@ -13,10 +13,9 @@ interface Message {
 interface DoubtSolverProps {
     topicTitle: string;
     contextContent: string;
-    onClose?: () => void;
 }
 
-export function DoubtSolver({ topicTitle, contextContent, onClose }: DoubtSolverProps) {
+export function DoubtSolver({ topicTitle, contextContent }: DoubtSolverProps) {
     const [messages, setMessages] = useState<Message[]>([
         { role: "ai", content: `Hi! I'm your AI tutor. Ask me anything about **${topicTitle}**!` }
     ]);
@@ -45,33 +44,27 @@ export function DoubtSolver({ topicTitle, contextContent, onClose }: DoubtSolver
     };
 
     return (
-        <div className="flex flex-col h-full border-l bg-card w-[350px]">
-            <div className="p-4 border-b flex items-center justify-between">
-                <h3 className="font-semibold flex items-center">
-                    <MessageSquare className="w-4 h-4 mr-2" />
-                    AI Doubt Solver
-                </h3>
-                {onClose && <Button variant="ghost" size="sm" onClick={onClose}>Close</Button>}
-            </div>
-
-            <ScrollArea className="flex-1 p-4">
-                <div className="space-y-4">
+        <div className="flex flex-col h-full w-full bg-card">
+            <ScrollArea className="flex-1 p-6">
+                <div className="space-y-6">
                     {messages.map((m, i) => (
                         <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
                             <div
-                                className={`max-w-[85%] rounded-lg p-3 text-sm ${m.role === 'user'
-                                        ? 'bg-primary text-primary-foreground'
-                                        : 'bg-muted'
+                                className={`max-w-[80%] rounded-lg p-4 ${m.role === 'user'
+                                    ? 'bg-primary text-primary-foreground'
+                                    : 'bg-muted'
                                     }`}
                             >
-                                <ReactMarkdown>{m.content}</ReactMarkdown>
+                                <div className="prose prose-sm dark:prose-invert max-w-none">
+                                    <ReactMarkdown>{m.content}</ReactMarkdown>
+                                </div>
                             </div>
                         </div>
                     ))}
                     {isLoading && (
                         <div className="flex justify-start">
-                            <div className="bg-muted rounded-lg p-3">
-                                <Loader2 className="w-4 h-4 animate-spin" />
+                            <div className="bg-muted rounded-lg p-4">
+                                <Loader2 className="w-5 h-5 animate-spin" />
                             </div>
                         </div>
                     )}
@@ -84,6 +77,7 @@ export function DoubtSolver({ topicTitle, contextContent, onClose }: DoubtSolver
                     onChange={e => setInput(e.target.value)}
                     placeholder="Ask a doubt..."
                     onKeyDown={e => e.key === 'Enter' && handleSend()}
+                    className="flex-1"
                 />
                 <Button size="icon" onClick={handleSend} disabled={isLoading}>
                     <Send className="w-4 h-4" />

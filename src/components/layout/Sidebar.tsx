@@ -96,6 +96,16 @@ export function Sidebar({ onNavigate }: SidebarProps) {
                         </Button>
                     </Link>
 
+                    <Link to="/feed" onClick={onNavigate}>
+                        <Button
+                            variant={location.pathname === "/feed" ? "secondary" : "ghost"}
+                            className="w-full justify-start"
+                        >
+                            <Users className="mr-2 h-4 w-4" />
+                            Community Feed
+                        </Button>
+                    </Link>
+
                     <Link to="/profile" onClick={onNavigate}>
                         <Button
                             variant={location.pathname === "/profile" ? "secondary" : "ghost"}

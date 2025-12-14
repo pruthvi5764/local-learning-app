@@ -33,8 +33,10 @@ interface AppState {
     videoFeedback: Record<string, VideoFeedback>; // videoId -> feedback
     learningPlaylists: LearningPlaylist[];
     languagePreference: LanguagePreference;
+    layoutConfig: LayoutConfig;
 
     setTheme: (theme: 'light' | 'dark') => void;
+    setLayoutConfig: (config: LayoutConfig) => void;
     setAISettings: (settings: Partial<AppState['aiSettings']>) => void;
     setActiveCategory: (id: string | null) => void;
     setActiveTopic: (id: string | null) => void;
@@ -46,6 +48,7 @@ interface AppState {
     setLanguagePreference: (preference: Partial<LanguagePreference>) => void;
 
     addCategory: (category: Category) => void;
+    removeCategory: (categoryId: string) => void;
     markSubTopicCompleted: (categoryId: string, topicId: string, subTopicId: string) => void;
     updateLearningTime: (minutes: number) => void;
     addXP: (amount: number) => void;
@@ -56,6 +59,46 @@ interface AppState {
     loadFromCloud: (uid: string) => Promise<void>;
     syncToCloud: () => Promise<void>;
 }
+
+export type LayoutMode = 'grid' | 'stack' | 'minimal' | 'dense';
+export type LayoutTheme = 'default' | 'educational' | 'hacker' | 'sunset' | 'minimalist';
+export type WidgetType = 'welcome' | 'courses' | 'daily_goal' | 'badges' | 'actions';
+
+export interface LayoutConfig {
+    mode: LayoutMode;
+    theme: LayoutTheme;
+    widgets: WidgetType[];
+}
+
+export const DEFAULT_LAYOUT: LayoutConfig = {
+    mode: 'grid',
+    theme: 'default',
+    widgets: ['welcome', 'courses', 'daily_goal', 'badges']
+};
+
+export const EDUCATIONAL_LAYOUT: LayoutConfig = {
+    mode: 'stack',
+    theme: 'educational',
+    widgets: ['daily_goal', 'courses', 'welcome']
+};
+
+export const HACKER_LAYOUT: LayoutConfig = {
+    mode: 'grid',
+    theme: 'hacker',
+    widgets: ['welcome', 'badges', 'daily_goal', 'courses']
+};
+
+export const MINIMALIST_LAYOUT: LayoutConfig = {
+    mode: 'minimal',
+    theme: 'minimalist',
+    widgets: ['welcome', 'courses']
+};
+
+export const FUTURISTIC_LAYOUT: LayoutConfig = {
+    mode: 'grid',
+    theme: 'hacker',
+    widgets: ['welcome', 'badges', 'daily_goal', 'courses']
+};
 
 export const AVAILABLE_BADGES: Badge[] = [
     {
@@ -107,6 +150,7 @@ export const useAppStore = create<AppState>()(
             lessonCache: {},
             notes: {},
             theme: 'dark',
+            layoutConfig: DEFAULT_LAYOUT,
             aiSettings: {
                 provider: 'gemini',
                 apiKey: '',
@@ -123,6 +167,7 @@ export const useAppStore = create<AppState>()(
             },
 
             setTheme: (theme) => set({ theme }),
+            setLayoutConfig: (config) => set({ layoutConfig: config }),
             setAISettings: (settings) => set((state) => ({
                 aiSettings: { ...state.aiSettings, ...settings }
             })),
@@ -131,28 +176,78 @@ export const useAppStore = create<AppState>()(
 
             addCategory: (category: Category) => set((state) => ({ categories: [...state.categories, category] })),
 
+            removeCategory: (categoryId: string) => set((state) => ({
+                categories: state.categories.filter((c) => c.id !== categoryId)
+            })),
+
             markSubTopicCompleted: (categoryId, topicId, subTopicId) => {
                 set((state) => {
-                    const newCategories = state.categories.map((cat) => {
-                        if (cat.id !== categoryId) return cat;
+                    const newCategories = state.categories.map((category) => {
+                        if (category.id !== categoryId) return category;
 
-                        const newTopics = cat.topics.map((topic) => {
+                        const newTopics = category.topics.map((topic) => {
                             if (topic.id !== topicId) return topic;
 
                             const newSubtopics = topic.subtopics.map((sub) =>
                                 sub.id === subTopicId ? { ...sub, isCompleted: true } : sub
                             );
 
-                            const completedCount = newSubtopics.filter(s => s.isCompleted).length;
+                            // --- DYNAMIC QUIZ INJECTION LOGIC ---
+                            const contentSubtopics = newSubtopics.filter(s => s.type !== 'quiz');
+                            const allContentCompleted = contentSubtopics.every(s => s.isCompleted);
+                            const hasQuiz = newSubtopics.some(s => s.type === 'quiz');
+
+                            if (allContentCompleted && !hasQuiz) {
+                                // Inject Module Mastery Quiz
+                                console.log("🚀 Injecting Module Mastery Quiz!");
+                                newSubtopics.push({
+                                    id: `quiz-module-${topic.id}-${Date.now()}`,
+                                    title: "Module Mastery Quiz",
+                                    isCompleted: false,
+                                    type: 'quiz',
+                                    estimatedMinutes: 30,
+                                    description: "Dynamically generated mastery check."
+                                });
+                            }
+
+                            // Calculate Topic Progress
+                            const completedCount = newSubtopics.filter((s) => s.isCompleted).length;
                             const progress = Math.round((completedCount / newSubtopics.length) * 100);
 
                             return { ...topic, subtopics: newSubtopics, progress };
                         });
 
+                        // --- GRAND EXAM INJECTION LOGIC ---
+                        const allModulesCompleted = newTopics.every(t => t.progress === 100);
+                        const hasGrandExam = newTopics.some(t => t.id === 'grand-exam-module');
+
+                        if (allModulesCompleted && !hasGrandExam) {
+                            console.log("🏆 Injecting Grand Final Exam!");
+                            newTopics.push({
+                                id: "grand-exam-module",
+                                title: "Grand Final Architecture",
+                                description: "The final test of your knowledge.",
+                                estimatedTime: "1 day",
+                                prerequisites: ["All previous modules"],
+                                progress: 0,
+                                subtopics: [
+                                    {
+                                        id: "grand-exam-id",
+                                        title: "Grand Mastery Exam",
+                                        isCompleted: false,
+                                        type: "quiz",
+                                        estimatedMinutes: 60,
+                                        description: "Comprehensive exam covering the entire course."
+                                    }
+                                ]
+                            });
+                        }
+
+                        // Calculate Category Progress
                         const totalTopicProgress = newTopics.reduce((acc, t) => acc + t.progress, 0);
                         const totalProgress = Math.round(totalTopicProgress / newTopics.length);
 
-                        return { ...cat, topics: newTopics, totalProgress };
+                        return { ...category, topics: newTopics, totalProgress };
                     });
 
                     // Add XP
