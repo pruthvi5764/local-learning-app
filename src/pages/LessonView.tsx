@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { InteractiveCodeBlock } from "@/components/ui/InteractiveCodeBlock";
 import type { Topic, SubTopic } from "@/types";
 import { cn } from "@/lib/utils";
+import { SEO } from "@/components/SEO";
 
 // Simple hook to detect mobile breakpoint
 const useIsMobile = () => {
@@ -436,6 +437,10 @@ ${highlightsList}
 
     return (
         <div className="fixed inset-0 bg-background flex flex-col">
+            <SEO
+                title={currentTopic ? `${currentTopic.title} | ${currentSubTopic?.title || 'Lesson'}` : "Lesson View"}
+                description={currentSubTopic?.title ? `Learn about ${currentSubTopic.title} in our comprehensive ${currentTopic?.title} course.` : "Deep dive into your personalized learning path."}
+            />
             {/* Top Bar - Responsive split: Mobile vs Desktop */}
             <div className="h-14 md:h-12 bg-card border-b flex items-center gap-2 px-3 md:px-4 shrink-0 z-10 transition-all">
                 <Button variant="ghost" size="sm" onClick={() => navigate(-1)} className="gap-2 shrink-0">

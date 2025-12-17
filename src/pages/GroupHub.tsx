@@ -5,6 +5,7 @@ import { GroupsView } from '@/components/community/GroupsView';
 import { GroupChatView } from '@/components/community/GroupChatView';
 import { Button } from '@/components/ui/button';
 import { Rocket, Users, ArrowLeft, ArrowRight, CircuitBoard } from 'lucide-react';
+import { SEO } from '@/components/SEO';
 
 export default function GroupHub() {
     const { activeGroupId } = useCommunityStore();
@@ -19,6 +20,7 @@ export default function GroupHub() {
     if (viewMode === 'hub') {
         return (
             <div className="w-full h-[800px] rounded-3xl md:h-[600px] flex flex-col items-center justify-center p-6 relative overflow-hidden bg-slate-950 border border-white/10 shadow-2xl">
+                <SEO title="Nexus Hub | Groups & Squads" description="Find your squad or join a study group in the Nexus Hub." />
                 {/* Premium Background FX */}
                 <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,_var(--tw-gradient-stops))] from-indigo-900/20 via-slate-950 to-slate-950 -z-10" />
                 <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-purple-500/10 rounded-full blur-3xl animate-pulse-slow -z-10" />
@@ -94,6 +96,7 @@ export default function GroupHub() {
     // Detailed Views (Squads or Groups)
     return (
         <div className="flex flex-col w-full min-h-[600px] bg-transparent">
+            <SEO title={viewMode === 'squads' ? "Squads - Project Finder" : "Study Groups"} />
             {/* Header */}
             <div className="sticky top-0 z-40 bg-background/80 backdrop-blur-md border-b flex items-center justify-between p-4 px-6 animate-in slide-in-from-top-2">
                 <Button variant="ghost" className="gap-2 text-muted-foreground hover:text-foreground" onClick={() => setViewMode('hub')}>

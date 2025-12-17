@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Loader2, Lock, Mail } from "lucide-react";
+import { SEO } from "@/components/SEO";
 
 export default function Login() {
     const navigate = useNavigate();
@@ -133,6 +134,7 @@ export default function Login() {
 
     return (
         <div className="relative w-full h-screen overflow-hidden flex items-center justify-center bg-background">
+            <SEO title="Login" description="Sign in to LearnEng to access your personalized AI learning roadmap." />
             {/* Background Canvas */}
             <canvas ref={canvasRef} className="absolute inset-0 z-0 opacity-50" />
 

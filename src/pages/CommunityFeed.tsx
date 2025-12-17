@@ -17,6 +17,7 @@ import { GroupChatView } from "@/components/community/GroupChatView";
 import { ReelsPlayer } from '@/components/community/ReelsPlayer';
 import { generateLearningUpdate } from '@/lib/ai-service';
 import { useCommunityStore } from '@/store/useCommunityStore';
+import { SEO } from '@/components/SEO';
 
 export default function CommunityFeed({ defaultTab }: { defaultTab?: "feed" | "squads" | "groups" | "reels" }) {
     const { user } = useAppStore();
@@ -77,6 +78,7 @@ export default function CommunityFeed({ defaultTab }: { defaultTab?: "feed" | "s
 
     return (
         <div className="min-h-screen bg-background pb-20">
+            <SEO title="Global Developer Corner" description="Join the developer community to find squads, join study groups, and share knowledge." />
             {/* Glassmorphic Hero Header */}
             <div className="relative py-12 px-4 mb-8 overflow-hidden">
                 <div className="absolute inset-0 bg-gradient-to-r from-indigo-500/10 via-purple-500/10 to-pink-500/10 backdrop-blur-3xl" />

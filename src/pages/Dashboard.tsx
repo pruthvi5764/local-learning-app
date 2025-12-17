@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { LayoutDashboard, BrainCircuit, Sparkles, ArrowRight } from "lucide-react";
 import { Dialog, DialogTrigger, DialogContent } from "@/components/ui/dialog";
 import { DashboardAssistant } from "@/components/DashboardAssistant";
+import { SEO } from "@/components/SEO";
 
 export default function Dashboard() {
     const { categories, layoutConfig } = useAppStore();
@@ -181,6 +182,7 @@ export default function Dashboard() {
 
     return (
         <div id="dashboard-container" className={`h-full overflow-y-auto p-4 md:p-8 pt-16 md:pt-12 scroll-smooth transition-colors duration-700 ease-in-out [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none] ${getThemeClasses()}`}>
+            <SEO title="Dashboard" />
             <div className={`mx-auto max-w-6xl ${getLayoutClasses()}`}>
                 {/* Always render widgets in the configured order with stagger effect */}
                 {layoutConfig.widgets.map((widgetType, index) => (
