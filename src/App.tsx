@@ -15,6 +15,8 @@ import CommunityFeed from "./pages/CommunityFeed";
 import NexusHubPage from "./pages/NexusHubPage";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 
+import { Analytics } from "@vercel/analytics/react";
+
 function App() {
   const { theme, user, loadFromCloud, syncToCloud, categories, userProgress } = useAppStore();
 
@@ -42,6 +44,7 @@ function App() {
 
   return (
     <BrowserRouter>
+      <Analytics />
       <Routes>
         <Route path="/login" element={<Login />} />
 
