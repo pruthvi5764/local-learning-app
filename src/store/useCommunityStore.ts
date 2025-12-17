@@ -32,6 +32,10 @@ interface CommunityState {
     activeGroupTab: string;
     setActiveGroupTab: (tab: string) => void;
 
+    // Live Board State
+    isLiveStudioOpen: boolean;
+    setLiveStudioOpen: (isOpen: boolean) => void;
+
     groupMessages: Record<string, GroupMessage[]>;
     sendGroupMessage: (groupId: string, message: Omit<GroupMessage, 'id' | 'timestamp' | 'userId' | 'userName' | 'groupId'>) => void;
 }
@@ -104,6 +108,11 @@ export const useCommunityStore = create<CommunityState>()(
             projects: MOCK_PROJECTS,
             reels: MOCK_REELS,
             activeGroupId: null,
+            // Live Studio
+            isLiveStudioOpen: false,
+            setLiveStudioOpen: (isOpen) => set({ isLiveStudioOpen: isOpen }),
+
+            // Group Messages Logic
             groupMessages: {},
 
             // UI State Initial Values

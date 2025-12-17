@@ -1,11 +1,14 @@
-import { GoogleGenerativeAI } from "@google/generative-ai";
+
 import { useAppStore } from "@/store/useAppStore";
 import { enhanceRankingWithTranscript, simulateTranscriptAnalysis } from './video-transcript-service';
 import { assessVideoQuality, enhanceRankingWithQuality } from './video-quality-service';
 import { enhanceRankingWithLanguage } from './multi-language-service';
 
 // YouTube Data API Configuration
-const YOUTUBE_API_KEY = import.meta.env.VITE_YOUTUBE_API_KEY;
+const getYouTubeApiKey = () => {
+    const storeKey = useAppStore.getState().aiSettings.youtubeApiKey;
+    return storeKey || import.meta.env.VITE_YOUTUBE_API_KEY;
+};
 const YOUTUBE_SEARCH_URL = "https://www.googleapis.com/youtube/v3/search";
 const YOUTUBE_VIDEOS_URL = "https://www.googleapis.com/youtube/v3/videos";
 
@@ -48,7 +51,8 @@ export interface VideoSearchResult {
 // --- YouTube Data API Functions ---
 
 async function searchYouTubeAPI(query: string, maxResults: number = 10): Promise<YouTubeVideo[]> {
-    if (!YOUTUBE_API_KEY) {
+    const apiKey = getYouTubeApiKey();
+    if (!apiKey) {
         throw new Error('YouTube API key not configured');
     }
 
@@ -61,7 +65,7 @@ async function searchYouTubeAPI(query: string, maxResults: number = 10): Promise
         videoDuration: 'medium', // 4-20 minutes
         videoDefinition: 'high',
         videoEmbeddable: 'true',
-        key: YOUTUBE_API_KEY,
+        key: apiKey,
     });
 
     const searchResponse = await fetch(`${YOUTUBE_SEARCH_URL}?${searchParams}`);
@@ -77,7 +81,7 @@ async function searchYouTubeAPI(query: string, maxResults: number = 10): Promise
     const videosParams = new URLSearchParams({
         part: 'statistics,contentDetails',
         id: videoIds,
-        key: YOUTUBE_API_KEY,
+        key: apiKey,
     });
 
     const videosResponse = await fetch(`${YOUTUBE_VIDEOS_URL}?${videosParams}`);
@@ -99,6 +103,7 @@ async function searchYouTubeAPI(query: string, maxResults: number = 10): Promise
             viewCount: parseInt(stats.viewCount || '0'),
             likeCount: parseInt(stats.likeCount || '0'),
             duration: contentDetails.duration,
+            relevanceScore: 0 // Will be calculated later
         };
     });
 
@@ -109,105 +114,45 @@ async function searchYouTubeAPI(query: string, maxResults: number = 10): Promise
 
 async function generateWithAI(prompt: string): Promise<string> {
     const { aiSettings } = useAppStore.getState();
-    const { provider, apiKey, model, baseUrl } = aiSettings;
+    const { provider, apiKey } = aiSettings;
 
-    if (provider === 'gemini') {
-        const key = apiKey || import.meta.env.VITE_GEMINI_API_KEY;
-        if (!key) throw new Error('No Gemini API key available');
+    if (!apiKey) throw new Error('API key required');
 
-        const genAI = new GoogleGenerativeAI(key);
-        const aiModel = genAI.getGenerativeModel({ model: model || 'gemini-pro' });
-        const result = await aiModel.generateContent(prompt);
-        return result.response.text();
+    let url = '';
+    let payloadModel = '';
+
+    if (provider === 'openai') {
+        url = 'https://api.openai.com/v1/chat/completions';
+        payloadModel = 'gpt-4o-mini';
+    } else if (provider === 'groq') {
+        url = 'https://api.groq.com/openai/v1/chat/completions';
+        payloadModel = 'llama-3.1-70b-versatile';
+    } else {
+        throw new Error('Invalid AI provider');
     }
 
-    if (provider === 'openai' || provider === 'custom') {
-        if (!apiKey) throw new Error('API key required');
+    const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+            model: payloadModel,
+            messages: [{ role: 'user', content: prompt }],
+            temperature: 0.3,
+        }),
+    });
 
-        const url = baseUrl
-            ? `${baseUrl.replace(/\/$/, '')}/chat/completions`
-            : 'https://api.openai.com/v1/chat/completions';
-
-        const response = await fetch(url, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${apiKey}`,
-            },
-            body: JSON.stringify({
-                model: model || 'gpt-4o-mini',
-                messages: [{ role: 'user', content: prompt }],
-                temperature: 0.3,
-            }),
-        });
-
-        if (!response.ok) {
-            throw new Error(`API Error: ${response.status}`);
-        }
-
-        const data = await response.json();
-        return data.choices[0].message.content;
+    if (!response.ok) {
+        throw new Error(`API Error: ${response.status}`);
     }
 
-    throw new Error('Invalid AI provider');
+    const data = await response.json();
+    return data.choices[0].message.content;
 }
 
-async function getVideoFromAI(topic: string): Promise<string> {
-    const prompt = `You are a YouTube video recommendation expert specializing in educational content.
 
-Your task: Find the BEST, MOST POPULAR, and VERIFIED YouTube video for learning about: "${topic}"
-
-STRICT REQUIREMENTS:
-1. The video ID MUST be real and exist on YouTube
-2. The video MUST be educational and highly rated
-3. Prioritize videos from these trusted channels:
-   - freeCodeCamp.org (most preferred for comprehensive tutorials)
-   - Fireship (for quick, engaging overviews)
-   - Traversy Media (for practical web development)
-   - The Net Ninja (for structured series)
-   - Tech With Tim (for Python and AI)
-   - CS50 (for computer science fundamentals)
-   - Computerphile (for theoretical concepts)
-   - Web Dev Simplified (for modern web development)
-
-4. Choose videos that are:
-   - Beginner-friendly and well-explained
-   - Between 10-60 minutes long (avoid too short or too long)
-   - Have high view counts (100k+ views preferred)
-   - Recent (within last 2-3 years if possible)
-   - In English
-
-5. DO NOT invent or guess video IDs
-6. Think of the actual video title first, then provide its ID
-
-OUTPUT FORMAT:
-Return ONLY the 11-character YouTube video ID.
-No explanation, no description, no extra text.
-Just the ID.
-
-Topic: "${topic}"
-Video ID:`;
-
-    const response = await generateWithAI(prompt);
-
-    // Extract and validate video ID
-    let videoId = response.trim().replace(/["`\s\n\r]/g, '');
-
-    // Extract from URL if provided
-    const urlMatch = videoId.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
-    if (urlMatch) {
-        videoId = urlMatch[1];
-    }
-
-    // Validate format
-    if (videoId.length === 11 && /^[a-zA-Z0-9_-]+$/.test(videoId)) {
-        return videoId;
-    }
-
-    // Fallback to a search embed if no valid ID found
-    console.warn('⚠️ All AI candidates failed validation. Using search embed fallback.');
-    return `SEARCH:${topic}`;
-}
 
 // --- Video Ranking Algorithm (Enhanced with all services) ---
 
@@ -290,41 +235,109 @@ function rankVideos(videos: YouTubeVideo[], query: string): YouTubeVideo[] {
  * Get the best YouTube video for a topic using multi-source strategy
  * Priority: YouTube API → AI Recommendation → Curated Fallback
  */
+/**
+ * Get the best YouTube video for a topic using strict "Fetch -> Select" pipeline.
+ * 1. Fetch REAL videos via YouTube Data API.
+ * 2. Ask AI to select the best one from that specific list.
+ * 3. Validate the selection exists in the list.
+ */
 export async function getVideoForTopic(topic: string): Promise<string> {
     console.log('🎥 YouTube AI Service: Getting video for topic:', topic);
 
-    try {
-        // Strategy 1: Try YouTube Data API (best results)
-        if (YOUTUBE_API_KEY) {
-            console.log('🔍 Attempting YouTube API search...');
-            const videos = await searchYouTubeAPI(topic, 5);
+    let candidateVideos: YouTubeVideo[] = [];
+    const apiKey = getYouTubeApiKey();
 
-            if (videos.length > 0) {
-                console.log('✅ Found videos via YouTube API:', videos.length);
-                console.log('🏆 Top video:', videos[0].title, 'by', videos[0].channelTitle);
-                return videos[0].id;
-            }
+    // Step 1: Fetch REAL verified videos from YouTube API
+    try {
+        if (apiKey) {
+            console.log('🔍 Step 1: Fetching candidate videos via YouTube API...');
+            candidateVideos = await searchYouTubeAPI(topic, 10); // Fetch top 10 candidates
+            console.log(`✅ Found ${candidateVideos.length} candidates.`);
         }
     } catch (error) {
-        console.warn('⚠️ YouTube API failed:', error);
+        console.warn('⚠️ YouTube API search failed:', error);
     }
 
-    // Strategy 2: AI Recommendation - DISABLED due to unreliable video IDs
-    // Directly use search embed for better reliability
-    /*
+    // Step 2: Use AI to select the best video from the list
+    if (candidateVideos.length > 0) {
+        try {
+            console.log('🤔 Step 2: Asking AI to select the best video from candidates...');
+            const selectedId = await selectBestVideoWithAI(topic, candidateVideos);
+
+            // Step 3: Strict Validation
+            const isValid = candidateVideos.some(v => v.id === selectedId);
+
+            if (isValid) {
+                console.log(`✅ AI successfully selected verified video: ${selectedId}`);
+                return selectedId;
+            } else {
+                console.error(`❌ AI Security Block: AI returned ID ${selectedId} which was NOT in the provided list.`);
+            }
+
+        } catch (error) {
+            console.error('⚠️ AI selection failed:', error);
+        }
+
+        // Fallback: If AI fails but we have videos, return the first one (most relevant by YouTube ranking)
+        console.log('⚠️ AI selection failed or invalid. Falling back to top YouTube result.');
+        return candidateVideos[0].id;
+    }
+
+    // Step 4: Final Fallback (No API key or API failure)
+    console.log('📚 Step 4: No candidates found. Asking AI for optimized search query...');
     try {
-        console.log('🤖 Attempting AI recommendation...');
-        const videoId = await getVideoFromAI(topic);
-        console.log('✅ AI recommended video:', videoId);
-        return videoId;
-    } catch (error) {
-        console.warn('⚠️ AI recommendation failed:', error);
-    }
-    */
+        const optimizedQuery = await generateWithAI(`
+            You are a YouTube Search Expert.
+            I need to find the absolute best educational video for the topic: "${topic}".
+            
+            Return a highly optimized, precise YouTube search query (max 6 words).
+            Focus on high-quality tutorials, crash courses, or deep dives.
+            
+            Return ONLY the clean query string. Do not include quotes or "Search query:".
+        `);
 
-    // Strategy 3: Use search embed fallback (preferred by user)
-    console.log('📚 Using search embed fallback');
-    return `SEARCH:${topic}`;
+        const cleanQuery = optimizedQuery.replace(/["']/g, '').trim();
+        console.log(`✅ AI Optimized Query: "${cleanQuery}"`);
+        return `SEARCH:${cleanQuery}`;
+    } catch (e) {
+        console.warn('⚠️ AI Query Optimization failed, using simple fallback.');
+        return `SEARCH:${topic}`;
+    }
+}
+
+/**
+ * Strict AI Selection Helper
+ * Ask AI to choose one video from the provided list.
+ */
+async function selectBestVideoWithAI(topic: string, videos: YouTubeVideo[]): Promise<string> {
+    const videoListFormatted = videos.map((v, i) => `
+${i + 1}.
+videoId: ${v.id}
+title: ${v.title}
+channel: ${v.channelTitle}
+views: ${v.viewCount || 'N/A'}
+duration: ${v.duration || 'N/A'}
+`).join('\n');
+
+    const prompt = `You are an expert technical educator.
+
+Below is a list of REAL YouTube videos for the topic: "${topic}".
+
+Choose the SINGLE BEST video for deep learning quality.
+Return ONLY the videoId from the list.
+DO NOT explain.
+DO NOT modify the ID.
+DO NOT generate a new ID.
+
+VIDEOS:
+${videoListFormatted}
+`;
+
+    const response = await generateWithAI(prompt);
+
+    // Clean response to get just the ID
+    const cleanId = response.trim().replace(/['"`]/g, '').split('\n')[0].trim();
+    return cleanId;
 }
 
 /**
@@ -336,7 +349,8 @@ export async function searchVideos(topic: string, maxResults: number = 10): Prom
 
     try {
         // Try YouTube API first
-        if (YOUTUBE_API_KEY) {
+        const apiKey = getYouTubeApiKey();
+        if (apiKey) {
             const videos = await searchYouTubeAPI(topic, maxResults);
             return {
                 videos,
@@ -348,25 +362,8 @@ export async function searchVideos(topic: string, maxResults: number = 10): Prom
         console.warn('⚠️ YouTube API search failed:', error);
     }
 
-    try {
-        // Fallback to AI recommendation (single video)
-        const videoId = await getVideoFromAI(topic);
-        return {
-            videos: [{
-                id: videoId,
-                title: `Learn ${topic}`,
-                description: 'AI-recommended educational video',
-                channelTitle: 'Educational Content',
-                channelId: '',
-                thumbnailUrl: `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`,
-                publishedAt: new Date().toISOString(),
-            }],
-            source: 'ai',
-            query: topic,
-        };
-    } catch (error) {
-        console.warn('⚠️ AI search failed:', error);
-    }
+    // Strategy 2: AI Recommendation - REMOVED strictly to prevent hallucinations
+    // AI cannot reliably guess video IDs without access.
 
     // Final fallback
     const videoId = `SEARCH:${topic}`;
@@ -389,7 +386,8 @@ export async function searchVideos(topic: string, maxResults: number = 10): Prom
  * Get video metadata by ID
  */
 export async function getVideoMetadata(videoId: string): Promise<YouTubeVideo | null> {
-    if (!YOUTUBE_API_KEY) {
+    const apiKey = getYouTubeApiKey();
+    if (!apiKey) {
         return null;
     }
 
@@ -397,7 +395,7 @@ export async function getVideoMetadata(videoId: string): Promise<YouTubeVideo | 
         const params = new URLSearchParams({
             part: 'snippet,statistics,contentDetails',
             id: videoId,
-            key: YOUTUBE_API_KEY,
+            key: apiKey,
         });
 
         const response = await fetch(`${YOUTUBE_VIDEOS_URL}?${params}`);

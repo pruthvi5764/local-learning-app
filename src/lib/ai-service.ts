@@ -1,191 +1,188 @@
-
-import type { Topic, Category, SubTopic } from "../types";
+// ... existing code ...
+import type { Topic, Category, SubTopic, GroupMessage } from "../types";
 import { useAppStore } from "@/store/useAppStore";
 import { getVideoForTopic as getYouTubeVideo } from "./youtube-ai-service";
+import { GoogleGenerativeAI } from "@google/generative-ai";
+
+// ... existing code ...
+
+// --- Live Room Analysis ---
+
+export interface RoomAnalysisResult {
+  summary: string;
+  actionItems: {
+    task: string;
+    priority: "High" | "Medium" | "Low";
+    reason: string;
+    relevantToUser: boolean;
+  }[];
+}
+
+export async function analyzeGroupSession(
+  messages: GroupMessage[],
+  userInterests: string[] = [],
+  userRole: string = "Developer"
+): Promise<RoomAnalysisResult> {
+  // const { aiSettings } = useAppStore.getState();
+
+  // 1. Prepare Context
+  const recentMessages = messages.slice(-50); // Analyze last 50 messages
+  const transcript = recentMessages.map(m => `${m.userName}: ${m.content}`).join("\n");
+
+  const prompt = `
+    Act as an Intelligent Project Manager and Agile Coach.
+    Analyze the following group chat session context.
+    
+    User Profile:
+    - Role: ${userRole}
+    - Interests: ${userInterests.join(", ")}
+    
+    Transcript:
+    ${transcript}
+    
+    Task:
+    1. Summarize the key technical discussions and decisions in 2-3 sentences.
+    2. Extract action items/tasks.
+    3. Specifically identify tasks that are relevant to this User based on their profile.
+    4. Provide the output in strict JSON format:
+    {
+      "summary": "...",
+      "actionItems": [
+        { "task": "...", "priority": "High|Medium|Low", "reason": "...", "relevantToUser": true|false }
+      ]
+    }
+  `;
+
+  try {
+    const responseText = await generateWithFallback(prompt);
+    // Attempt to parse JSON from the response (handle potential markdown ticks)
+    const jsonMatch = responseText.match(/\{[\s\S]*\}/);
+    const jsonString = jsonMatch ? jsonMatch[0] : responseText;
+
+    return JSON.parse(jsonString);
+  } catch (error) {
+    console.error("Analysis failed:", error);
+    // Fallback if AI fails or JSON is invalid
+    return {
+      summary: "Could not generate analysis at this time.",
+      actionItems: []
+    };
+  }
+}
 
 // Default/Fallback configuration
-const DEFAULT_GEMINI_KEY = import.meta.env.VITE_GEMINI_API_KEY;
 // Prioritize known stable endpoints
 
 // --- Provider Implementations ---
 
 async function generateWithGemini(prompt: string, apiKey: string, modelName: string): Promise<string> {
-  // Use explicit model mapping to prevent 404s on aliases
-  // If the user selects a specific model, try to respect it or map to stable
-  let targetModel = modelName || "gemini-1.5-flash";
-  if (targetModel === 'gemini-pro') targetModel = 'gemini-1.5-flash'; // Upgrade legacy
+  const genAI = new GoogleGenerativeAI(apiKey);
+  // Default to gemini-1.5-flash if invalid model passed, but try to use config
+  const model = genAI.getGenerativeModel({ model: modelName || "gemini-1.5-flash" });
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${targetModel}:generateContent?key=${apiKey}`;
-
-  console.log(`📡 Gemini REST API Request: ${targetModel}`);
-
-  const payload = {
-    contents: [
-      {
-        role: "user",
-        parts: [{ text: prompt }]
-      }
-    ],
-    // Safety Settings: BLOCK_NONE equivalent for REST
-    safetySettings: [
-      { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
-      { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_NONE" },
-      { category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold: "BLOCK_NONE" },
-      { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_NONE" }
-    ],
-    generationConfig: {
-      temperature: 0.7,
-      topK: 40,
-      topP: 0.95,
-      maxOutputTokens: 8192,
-    }
-  };
-
-  const response = await fetch(url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify(payload)
-  });
-
-  if (!response.ok) {
-    const errorBody = await response.json().catch(() => ({}));
-    const errorMessage = errorBody.error?.message || response.statusText;
-    const status = response.status;
-
-    console.error(`❌ Gemini API Error (${status}):`, errorMessage);
-
-    if (status === 404) {
-      throw new Error(`Model '${targetModel}' not found (404). Check API Key permission or Region.`);
-    }
-    if (status === 429) {
-      throw new Error(`Quota Limit Exceeded (429). Check 'Billing' in Google Cloud Console.`);
-    }
-    throw new Error(`Gemini Error ${status}: ${errorMessage}`);
-  }
-
-  const data = await response.json();
-
-  // Parse response
-  const candidates = data.candidates;
-  if (!candidates || candidates.length === 0) {
-    if (data.promptFeedback) {
-      throw new Error(`Blocked: ${data.promptFeedback.blockReason}`);
-    }
-    throw new Error("No candidates returned.");
-  }
-
-  const text = candidates[0].content?.parts?.[0]?.text;
-  if (!text) throw new Error("Empty response text.");
-
-  return text;
+  const result = await model.generateContent(prompt);
+  const response = await result.response;
+  return response.text();
 }
 
-async function generateWithOpenAI(prompt: string, apiKey: string, modelName: string, baseUrl?: string): Promise<string> {
-  const url = baseUrl ? `${baseUrl}/chat/completions` : "https://api.openai.com/v1/chat/completions";
+async function generateWithOpenAICompatible(prompt: string, apiKey: string, modelName: string, baseUrl: string): Promise<string> {
+  const url = `${baseUrl}/chat/completions`;
+  const payload = {
+    model: modelName,
+    messages: [{ role: "user", content: prompt }],
+    temperature: 0.7,
+  };
 
-  // Handle trailing slash in baseUrl just in case
-  const finalUrl = baseUrl?.endsWith('/') ? `${baseUrl}chat/completions` : url;
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${apiKey}`,
+        // Note: OpenAI blocks standard browser requests due to CORS. 
+        // This usually requires a backend proxy or using a provider like Groq which allows CORS.
+      },
+      body: JSON.stringify(payload),
+    });
 
-  const response = await fetch(finalUrl, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "Authorization": `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      model: modelName || "gpt-4o-mini",
-      messages: [{ role: "user", content: prompt }],
-      temperature: 0.7,
-    }),
-  });
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(`API Error (${response.status}): ${JSON.stringify(errorData)}`);
+    }
 
-  if (!response.ok) {
-    const errorData = await response.json().catch(() => ({}));
-    throw new Error(`OpenAI/Custom API Error: ${response.status} ${response.statusText} - ${JSON.stringify(errorData)}`);
+    const data = await response.json();
+    return data.choices[0].message.content;
+  } catch (error: any) {
+    // User explicitly requested to allow OpenAI even if it might fail CORS in some environments
+    console.warn("OpenAI Request attempting...", error);
+    throw error;
   }
-
-  const data = await response.json();
-  return data.choices[0].message.content;
 }
 
 // --- Main Generator Function ---
 
 export async function generateWithFallback(prompt: string): Promise<string> {
   const { aiSettings } = useAppStore.getState();
-  const { provider, apiKey, model, baseUrl } = aiSettings;
+  // distinct keys or fallback to generic 'apiKey' for legacy support
+  const openaiKey = aiSettings.openaiApiKey || (aiSettings.provider === 'openai' ? aiSettings.apiKey : '');
+  const groqKey = aiSettings.groqApiKey || (aiSettings.provider === 'groq' ? aiSettings.apiKey : '');
+  const geminiKey = aiSettings.geminiApiKey || (aiSettings.provider === 'gemini' ? aiSettings.apiKey : '');
 
-  console.log('🔑 AI Settings:', { provider, hasApiKey: !!apiKey, model, hasBaseUrl: !!baseUrl });
-  console.log('🔑 Default Key Available:', !!DEFAULT_GEMINI_KEY);
-
+  // 1. Try Preferred Provider First
   try {
-    // 1. Try User Configured Provider
-    if (provider === 'openai' || provider === 'custom') {
-      if (!apiKey) {
-        throw new Error("OpenAI/Custom API Key is required. Please add it in Profile → AI Configuration");
-      }
-      console.log('✅ Using OpenAI/Custom with user key');
-      return await generateWithOpenAI(prompt, apiKey, model, baseUrl);
+    if (aiSettings.provider === 'openai' && openaiKey) {
+      console.log('🤖 Attempting OpenAI...');
+      return await generateWithOpenAICompatible(prompt, openaiKey, "gpt-4o-mini", "https://api.openai.com/v1");
     }
 
-    // 2. Try Gemini (User Key FIRST, then Default Key)
-    if (provider === 'gemini') {
-      const activeKey = apiKey?.trim() ? apiKey.trim() : DEFAULT_GEMINI_KEY;
-
-      if (!activeKey) {
-        throw new Error("No Gemini API Key found. Please add one in Profile → AI Configuration");
-      }
-
-      // FALLBACK STRATEGY: 
-      // 404 errors can happen if an alias (like 'gemini-1.5-flash') is temporarily unresolved 
-      // or not available in the region/project. We try specific versions in that case.
-      const modelsToTry = [
-        'gemini-1.5-flash',
-        'gemini-1.5-flash-001', // Explicit version
-        'gemini-1.5-flash-8b',  // Smaller/Faster
-        'gemini-pro'            // Legacy/Stable
-      ];
-
-      // If user specified a custom model, try that FIRST
-      const userModel = (model || '').trim();
-      if (userModel && !modelsToTry.includes(userModel)) {
-        modelsToTry.unshift(userModel);
-      }
-
-      let lastError = null;
-
-      for (const currentModel of modelsToTry) {
-        try {
-          console.log(`🤖 Attempting Gemini model: ${currentModel}`);
-          return await generateWithGemini(prompt, activeKey, currentModel);
-        } catch (error: any) {
-          lastError = error;
-
-          // CRITICAL: Only retry on 404 (Not Found).
-          // If it's 429 (Quota) or 403 (Auth), failing fast is better than hammering the API.
-          if (error.message?.includes('404')) {
-            console.warn(`⚠️ Model ${currentModel} not found (404). Retrying next candidate...`);
-            continue; // Try next model
-          }
-
-          // For other errors (429, 403, 500), stop immediately.
-          console.error(`❌ Critical Gemini Error (${currentModel}):`, error.message);
-          throw error;
-        }
-      }
-
-      // If we get here, all 404 attempts failed
-      if (lastError) {
-        throw new Error(`All Gemini models failed (404). Please ensure 'Generative Language API' is ENABLED in Google Cloud. Last error: ${lastError.message}`);
-      }
+    if (aiSettings.provider === 'groq' && groqKey) {
+      console.log('⚡ Attempting Groq...');
+      return await generateWithOpenAICompatible(prompt, groqKey, "llama-3.1-70b-versatile", "https://api.groq.com/openai/v1");
     }
 
-    throw new Error("Invalid Provider Configuration");
+    if ((aiSettings.provider === 'gemini' || aiSettings.provider === 'google') && geminiKey) {
+      console.log('✨ Attempting Gemini...');
+      return await generateWithGemini(prompt, geminiKey, "gemini-1.5-flash");
+    }
+
+    // If no specific key for preferred, try generic if available (backward compat)
+    if (aiSettings.apiKey) {
+      // Fallback to whatever was configured in the old way
+      if (aiSettings.provider === 'groq') return await generateWithOpenAICompatible(prompt, aiSettings.apiKey, "llama-3.1-70b-versatile", "https://api.groq.com/openai/v1");
+      if (aiSettings.provider === 'openai') return await generateWithOpenAICompatible(prompt, aiSettings.apiKey, "gpt-4o-mini", "https://api.openai.com/v1");
+    }
+
+    throw new Error("No valid API Key found for preferred provider.");
 
   } catch (error: any) {
-    console.error("❌ AI Generation Failed:", error.message);
-    throw error; // Re-throw to trigger mock fallback in the caller functions
+    console.warn(`⚠️ Preferred provider (${aiSettings.provider}) failed:`, error.message);
+
+    // 2. INTELLIGENT FALLBACK STRATEGY
+
+    // Fallback: OpenAI -> Groq (Rate Limit or Failure)
+    if (aiSettings.provider === 'openai' && groqKey) {
+      console.log('🔄 Switching to Groq fallback...');
+      try {
+        return await generateWithOpenAICompatible(prompt, groqKey, "llama-3.1-70b-versatile", "https://api.groq.com/openai/v1");
+      } catch (backupError) {
+        console.error('❌ Backup Groq also failed.');
+      }
+    }
+
+    // Fallback: Groq -> OpenAI
+    if (aiSettings.provider === 'groq' && openaiKey) {
+      console.log('🔄 Switching to OpenAI fallback...');
+      try {
+        return await generateWithOpenAICompatible(prompt, openaiKey, "gpt-4o-mini", "https://api.openai.com/v1");
+      } catch (backupError) {
+        console.error('❌ Backup OpenAI also failed.');
+      }
+    }
+
+    console.error("❌ All AI attempts failed.");
+    console.error("❌ All AI attempts failed.");
+    // Throw specific error to be caught by caller
+    throw new Error("All AI providers failed. Check API Keys and Network.");
   }
 }
 
@@ -265,143 +262,171 @@ const getMockRoadmap = (topic: string): Category => {
           { id: `${categoryId}-capstone-${timestamp}`, title: 'Capstone Project', isCompleted: false, type: 'project', estimatedMinutes: 240, description: "Build a full portfolio app." }
         ]
       }
-    ]
+    ],
+    motivationalQuote: "The only way to do great work is to love what you do. - Steve Jobs"
   };
 };
+
+export const generateTopicsForLevel = async (topic: string, level: DifficultyLevel): Promise<Topic[]> => {
+  try {
+    const levelPrompt = LEVEL_PROMPTS[level];
+    const prompt = `
+            You are a Senior Technical Curriculum Architect.
+            We are EXTENDING an existing roadmap for: "${topic}".
+            
+            TARGET DIFFICULTY LEVEL: **${level.toUpperCase()}**.
+            ${levelPrompt}
+            
+            GOAL: Generate 5-8 NEW, ADVANCED modules that take the learner to the NEXT level.
+            DO NOT repeat basics. Focus on advanced patterns, performance, architecture, and real-world mastery.
+            
+            Return ONLY a valid JSON array of Topic objects.
+            IMPORTANT: Use double quotes. NO comments.
+            [
+                {
+                    "id": "advanced-module-id",
+                    "title": "Advanced Module Title",
+                    "description": "Deep dive into...",
+                    "estimatedTime": "1 week",
+                     "prerequisites": ["Basic concepts"],
+                    "progress": 0,
+                    "subtopics": [
+                        { "id": "adv-lesson-1", "title": "Advanced Lesson", "isCompleted": false, "type": "explanation", "estimatedMinutes": 20, "description": "..." },
+                         { "id": "adv-quiz-1", "title": "Mastery Quiz", "isCompleted": false, "type": "quiz", "estimatedMinutes": 30, "description": "..." }
+                    ]
+                }
+            ]
+        `;
+
+    const result = await generateWithFallback(prompt);
+    // Extract JSON from potential markdown blocks
+    const jsonMatch = result.match(/```json\n([\s\S]*?)\n```/) || result.match(/\[[\s\S]*\]/);
+    const jsonStr = jsonMatch ? jsonMatch[1] || jsonMatch[0] : result;
+
+    return JSON.parse(jsonStr) as Topic[];
+
+  } catch (error) {
+    console.error("Falling back to mock extension:", error);
+    // Minimal Mock Fallback
+    return [
+      {
+        id: `mock-ext-${Date.now()}`,
+        title: `Advanced ${topic} Concepts`,
+        description: "Mastering the tricky parts.",
+        estimatedTime: "1 week",
+        totalTimeSpent: 0,
+        progress: 0,
+        subtopics: []
+      }
+    ];
+  }
+};
+
+
+/**
+ * Simulates code execution by asking the AI to predict the output.
+ * This allows "running" code in any language without a heavy browser runtime.
+ */
+export const simulateCodeExecution = async (code: string, language: string): Promise<string> => {
+  try {
+    const prompt = `
+            You are a strict Code Interpreter/Compiler for ${language}.
+            
+            CODE TO EXECUTE:
+            \`\`\`${language}
+            ${code}
+            \`\`\`
+            
+            TASK:
+            1. Analyze the code logically.
+            2. Predict EXACTLY what would be printed to the standard output (console).
+            3. If there are errors, print the error message exactly as a compiler would.
+            4. Do not provide explanations, ONLY the output.
+        `;
+
+    return await generateWithFallback(prompt);
+  } catch (error) {
+    return "Error: Unable to simulate execution at this time.";
+  }
+};
+
 
 export const generateLessonContent = async (topic: Topic, subTopic: SubTopic): Promise<string> => {
   try {
     const prompt = `
-You are a **principal engineer, computer scientist, and elite technical author** 
-(comparable to Donald Knuth + Martin Fowler + MIT course staff).
+    You are a **world-class expert technical author and educator**.
 
-Your task is to write a **Definitive, Internals-Level, Textbook-Grade Chapter** for:
+    TASK: Write a **Definitive, Textbook-Grade Chapter** for:
+    SUBTOPIC: "${subTopic.title}"
+    COURSE CONTEXT: "${topic.title}"
 
-SUBTOPIC: "${subTopic.title}"
-COURSE CONTEXT: "${topic.title}"
+    1. **ANALYZE THE TOPIC TYPE**:
+       - Is this a **Technical Topic** (Programming, Math, Engineering)?
+         -> ACTION: Use technical depth, jargon where appropriate, and **MUST include relevant code examples**.
+       - Is this a **General/Soft Skill Topic** (History, Management, Psychology, Design)?
+         -> ACTION: Use an approachable, engaging tone. **DO NOT include code blocks** unless specifically relevant (e.g. data analysis). Use real-world scenarios instead.
 
-This chapter is meant for a **serious engineer mastering the subject from first principles**.
-Assume the reader wants to understand **how and why things work internally**, not just how to use them.
+    2. **CONTENT GUIDELINES**:
+       - **Tone**: Authoritative, engaging, and professional.
+       - **Format**: STRICTLY follow this structure:
+         
+         # ${subTopic.title}
+         
+         **Table of Contents**
+         1. [First Section](#...)
+         2. [Second Section](#...)
+         ...
 
-━━━━━━━━━━━━━━━━━━━━━━
-🎯 CORE OBJECTIVE
-━━━━━━━━━━━━━━━━━━━━━━
-Generate an **exhaustive, deeply structured learning chapter** that:
-- Builds **correct mental models**
-- Explains **internal mechanisms**
-- Connects **theory → implementation → performance → production**
-- Enables the reader to **re-derive the concept independently**
+         ## 1. Introduction
+         (Hook the reader, explain significance)
 
-Target length: **1800–2500 words**
-❌ No summaries
-❌ No surface-level explanations
-✅ Full depth
+         ## 2. Core Concepts
+         (Deep dive, mental models)
 
-━━━━━━━━━━━━━━━━━━━━━━
-📘 STRICT MARKDOWN STRUCTURE
-━━━━━━━━━━━━━━━━━━━━━━
+         ## 3. Practical Application / Examples
+         (Technical: Runnable Code | General: Real-world Case Studies)
 
-# ${subTopic.title}: A Complete Engineering Guide
+         ## 4. Advanced Nuances & Pitfalls
+         (Edge cases, what pros know)
 
-## 0. Prerequisite Mental Models
-- What the reader MUST already understand
-- Brief refresher of dependent concepts
-- Common misconceptions to clear before starting
-
-## 1. Why This Concept Exists (Problem-First Thinking)
-- The *exact* problem this concept was invented to solve
-- Constraints and limitations of earlier approaches
-- Real-world systems that failed without this concept
-- Why simpler alternatives break at scale
-
-## 2. Historical Evolution & Design Decisions
-- Timeline of how this concept evolved
-- Key design trade-offs made by its creators
-- Why certain alternatives were rejected
-- How modern systems influenced its current form
-
-## 3. Core Conceptual Model (Intuition Layer)
-- Explain using **mental models, analogies, and invariants**
-- What must ALWAYS be true?
-- What can NEVER happen?
-- What guarantees does this concept provide?
-
-## 4. Internal Architecture & Mechanics (Black Box Opened)
-🚨 CRITICAL SECTION 🚨
-
-- Memory layout (stack, heap, registers, caches if applicable)
-- Control flow and state transitions
-- Lifecycle phases (creation → execution → teardown)
-- Interaction with OS / runtime / compiler / VM
-- Failure modes at the system level
-
-If helpful, include a **Mermaid diagram** inside a code block explaining the flow.
-
-## 5. Language-Level Implementation & Syntax
-Explain how this concept manifests in real languages.
-
-### Example 1: Minimal Working Example (Syntax Grounding)
-- Focus ONLY on correctness and structure
-- Explain every line and keyword
-
-### Example 2: Realistic Production Usage
-- Show how professionals actually write this
-- Explain architectural intent, not just syntax
-
-### Example 3: Advanced / Scalable Pattern
-- Higher-order usage, abstractions, or optimization
-- Explain why this pattern exists
-
-### Example 4: Edge Cases & Failure Handling
-- What breaks?
-- How to detect and guard against it
-
-⚠️ RULE: Every single line of code must be commented explaining *intent*, not syntax.
-
-## 6. Performance Characteristics & Optimization
-- Time complexity (best / average / worst)
-- Space complexity and memory pressure
-- Cache behavior and locality (if relevant)
-- Scaling behavior under load
-- Profiling strategies and tools
-
-## 7. Security, Reliability & Production Concerns
-- Attack vectors or misuse risks
-- Race conditions / deadlocks / leaks (if applicable)
-- Observability: logs, metrics, tracing
-- Defensive programming techniques
-
-## 8. Anti-Patterns & Common Professional Mistakes
-- What juniors usually get wrong
-- What even seniors overlook
-- Subtle bugs that appear only in production
-- How to review this in code reviews
-
-## 9. When NOT to Use This Concept
-- Legitimate alternatives
-- Decision matrix for choosing correctly
-- Trade-offs explained clearly
-
-━━━━━━━━━━━━━━━━━━━━━━
-✍️ STYLE & QUALITY RULES
-━━━━━━━━━━━━━━━━━━━━━━
-- Tone: **Academic, precise, authoritative**
-- Depth: **Explain until ambiguity is impossible**
-- No motivational fluff
-- No hand-waving
-- Use headings, subheadings, and bullet points heavily
-- Prefer correctness over simplicity
-
-Generate the response **strictly in Markdown**.
+         ## 5. Summary & Key Takeaways
+         
+       - **Visuals**: Use Markdown for strict visual hierarchy.
+         - Use \`> **Tip:**\` for helpful hints.
+         - Use \`> **Warning:**\` for common mistakes.
+         - Use \`> **Note:**\` for extra context.
+    
+    Generate the response **strictly in Markdown**.
 `;
-
-
 
     return await generateWithFallback(prompt);
   } catch (error) {
     console.error("Falling back to mock content due to error:", error);
     await new Promise(resolve => setTimeout(resolve, 1000)); // Simulate delay
     return getMockContent(topic);
+  }
+};
+
+/**
+ * Generates a concise, inspiring briefing about a topic.
+ * Used for the "Teacher Mode" introduction.
+ */
+export const generateTopicBriefing = async (topic: string): Promise<string> => {
+  try {
+    const prompt = `
+      You are an inspiring computer science teacher introducing a new subject: "${topic}".
+      
+      Goal: Give a 2-3 sentence "elevator pitch" about this topic.
+      1. What is it?
+      2. Why is it cool/important?
+      3. What can you build with it?
+      
+      Tone: Energetic, encouraging, professional.
+      Keep it short (under 50 words).
+    `;
+    return await generateWithFallback(prompt);
+  } catch (error) {
+    return `${topic} is a fascinating subject! Let's dive in and see what we can build together.`;
   }
 };
 
@@ -439,9 +464,26 @@ const LEVEL_PROMPTS: Record<DifficultyLevel, string> = {
     `
 };
 
-export const generateRoadmap = async (topic: string, level: DifficultyLevel = 'beginner'): Promise<Category> => {
+export const generateRoadmap = async (
+  topic: string,
+  level: DifficultyLevel = 'beginner',
+  preferences?: { goal?: string; timeCommitment?: string }
+): Promise<Category> => {
   try {
     const levelPrompt = LEVEL_PROMPTS[level];
+
+    // Inject preferences if they exist
+    const customParams = preferences
+      ? `
+        USER PREFERENCES:
+        - Specific Goal: "${preferences.goal || 'General Mastery'}"
+        - Time Commitment: "${preferences.timeCommitment || 'Standard'}"
+        
+        INSTRUCTION: Tailor the module titles and descriptions to align with this goal. 
+        If time is low, focus on high-impact core concepts. 
+        If goal is "Build X", ensure the final project matches that.
+      `
+      : "";
 
     const prompt = `
             You are a Senior Technical Curriculum Architect at a top tech company (like Google or Netflix). 
@@ -449,6 +491,8 @@ export const generateRoadmap = async (topic: string, level: DifficultyLevel = 'b
             
             DIFFICULTY LEVEL: **${level.toUpperCase()}**.
             ${levelPrompt}
+
+            ${customParams}
             
             GOAL: Create a rigorous path that covers EVERYTHING from usage to internals.
             The user wants to MASTER this topic completely.
@@ -460,6 +504,7 @@ export const generateRoadmap = async (topic: string, level: DifficultyLevel = 'b
                 "title": "Topic Name",
                 "icon": "Code", 
                 "totalProgress": 0,
+                "motivationalQuote": "A short, unique, inspiring quote for this specific topic.",
                 "topics": [
                     {
                         "id": "module-id",
@@ -698,18 +743,30 @@ export async function generateVideoNotes(topic: string, videoTitle: string): Pro
 
 // ... (previous code)
 
-export const resolveDoubt = async (topic: string, context: string, question: string): Promise<string> => {
+export const resolveDoubt = async (topic: string, context: string, question: string, personalNotes?: string, codeContext?: string): Promise<string> => {
   try {
     const prompt = `
         You are an expert AI tutor helping a student learn "${topic}".
-        Context: "${context.slice(0, 1000)}..."
+        
+        LESSON CONTEXT: "${context.slice(0, 1000)}..."
+        
+        ${personalNotes ? `USER'S PERSONAL NOTES:\n"${personalNotes}"\n(Consider these notes to understand what the user has already noted down.)` : ''}
+        
+        ${codeContext ? `USER'S CURRENT CODE SNIPPET:\n\`\`\`\n${codeContext}\n\`\`\`\n(The user is currently working on this code. Guide them based on this.)` : ''}
+
         Student Question: "${question}"
-        Answer clearly and concisely.
+        
+        Answer clearly and concisely. If the user is asking about their code, provide specific debugging help or improvements.
         `;
 
     return await generateWithFallback(prompt);
-  } catch (error) {
-    return "I'm having trouble connecting to the brain right now. Please check your internet or try again later.";
+  } catch (error: any) {
+
+    console.error("AI Service Error:", error);
+    if (error.message.includes("API Key")) {
+      return "I can't access my brain because the API Key is missing. Please add it in the Profile settings.";
+    }
+    return `I'm having trouble connecting to the brain right now: ${error.message || 'Unknown error'}.`;
   }
 };
 
@@ -760,9 +817,78 @@ function getFallbackVideo(topic: string): string {
   }
 
   // Return default educational video
-  console.log('📺 Using default fallback video');
+  // Return default educational video
   return FALLBACK_VIDEOS.default;
 }
+
+/**
+ * Generates a mind map structure for a given topic.
+ * Returns nodes and edges compatible with ReactFlow.
+ */
+export interface MindMapData {
+  nodes: { id: string; type?: string; data: { label: string }; position: { x: number; y: number } }[];
+  edges: { id: string; source: string; target: string; animated?: boolean }[];
+}
+
+export const generateMindMap = async (topic: string): Promise<MindMapData> => {
+  try {
+    const prompt = `
+      You are an expert visual thinker and educator.
+      Create a detailed mind map for the topic: "${topic}".
+      
+      Goal: Visualize the core concepts, relationships, and hierarchy.
+      
+      Return a valid JSON object with 'nodes' and 'edges' tailored for a graph visualization library (like ReactFlow/Mermaid).
+      
+      Requirements:
+      1. **Nodes**: 
+         - 'id': unique string.
+         - 'data': { 'label': "Short concept name" }.
+         - 'type': 'default' (or 'input' for root, 'output' for leaves if you want).
+         - 'position': { 'x': 0, 'y': 0 } (Calculated layout is preferred, but you can provide rough spread logic, e.g. radial).
+           *IMPORTANT*: You can just provide {x:0, y:0} for all, I will use a layout engine (Dagre) to organize them.
+      2. **Edges**:
+         - 'id': unique string (e.g., "e1-2").
+         - 'source': source node id.
+         - 'target': target node id.
+      
+      Structure:
+      - Root node: "${topic}".
+      - Level 1: Main categories (4-6 nodes).
+      - Level 2: Details for each category (2-3 per category).
+      
+      Return ONLY valid JSON.
+      {
+        "nodes": [{ "id": "1", "data": { "label": "${topic}" }, "position": { "x": 0, "y": 0 }, "type": "input" }, ...],
+        "edges": [...]
+      }
+    `;
+
+    const result = await generateWithFallback(prompt);
+    // Extract JSON from potential markdown blocks
+    const jsonMatch = result.match(/```json\n([\s\S]*?)\n```/) || result.match(/{[\s\S]*}/);
+    const jsonStr = jsonMatch ? jsonMatch[1] || jsonMatch[0] : result;
+
+    return JSON.parse(jsonStr) as MindMapData;
+
+  } catch (error) {
+    console.error("Mind map generation failed:", error);
+    // Fallback Mock Data
+    return {
+      nodes: [
+        { id: '1', type: 'input', data: { label: topic }, position: { x: 0, y: 0 } },
+        { id: '2', data: { label: 'Concepts' }, position: { x: 0, y: 0 } },
+        { id: '3', data: { label: 'Examples' }, position: { x: 0, y: 0 } },
+        { id: '4', data: { label: 'History' }, position: { x: 0, y: 0 } },
+      ],
+      edges: [
+        { id: 'e1-2', source: '1', target: '2', animated: true },
+        { id: 'e1-3', source: '1', target: '3', animated: true },
+        { id: 'e1-4', source: '1', target: '4', animated: true },
+      ]
+    };
+  }
+};
 
 /**
  * Generates a LinkedIn-style professional update about a learning topic.

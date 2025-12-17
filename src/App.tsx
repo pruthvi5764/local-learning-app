@@ -12,6 +12,7 @@ import Login from "./pages/Login";
 import Profile from "./pages/Profile";
 import GroupHub from "./pages/GroupHub";
 import CommunityFeed from "./pages/CommunityFeed";
+import NexusHubPage from "./pages/NexusHubPage";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 
 function App() {
@@ -52,6 +53,8 @@ function App() {
             <Route path="/profile" element={<Profile />} />
             <Route path="/groups" element={<GroupHub />} />
             <Route path="/feed" element={<CommunityFeed />} />
+            <Route path="/nexus" element={<NexusHubPage />} />
+            <Route path="/global-corner" element={<CommunityFeed />} />
           </Route>
 
           {/* LessonView - Full Screen (No Sidebar) */}

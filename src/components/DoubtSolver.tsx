@@ -13,9 +13,13 @@ interface Message {
 interface DoubtSolverProps {
     topicTitle: string;
     contextContent: string;
+    personalNotes?: string;
+    codeContext?: string;
+    topicId?: string;
+    subTopicId?: string;
 }
 
-export function DoubtSolver({ topicTitle, contextContent }: DoubtSolverProps) {
+export function DoubtSolver({ topicTitle, contextContent, personalNotes, codeContext }: DoubtSolverProps) {
     const [messages, setMessages] = useState<Message[]>([
         { role: "ai", content: `Hi! I'm your AI tutor. Ask me anything about **${topicTitle}**!` }
     ]);
@@ -34,7 +38,7 @@ export function DoubtSolver({ topicTitle, contextContent }: DoubtSolverProps) {
         try {
             // Dynamic import or passed prop would be cleaner, but direct import fits this app structure
             const { resolveDoubt } = await import("@/lib/ai-service");
-            const answer = await resolveDoubt(topicTitle, contextContent, userMsg);
+            const answer = await resolveDoubt(topicTitle, contextContent, userMsg, personalNotes, codeContext);
             setMessages(prev => [...prev, { role: "ai", content: answer }]);
         } catch (error) {
             setMessages(prev => [...prev, { role: "ai", content: "Sorry, I couldn't solve that doubt right now." }]);

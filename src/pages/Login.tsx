@@ -139,8 +139,8 @@ export default function Login() {
             {/* Login Card */}
             <Card className="z-10 w-[380px] backdrop-blur-md bg-card/80 border-primary/20 shadow-2xl animate-in zoom-in-95 duration-500">
                 <CardHeader className="space-y-1 text-center">
-                    <div className="mx-auto w-12 h-12 bg-primary/20 rounded-full flex items-center justify-center mb-4">
-                        <Lock className="w-6 h-6 text-primary" />
+                    <div className="mx-auto w-24 h-24 mb-4 flex items-center justify-center">
+                        <img src="/logo.png" alt="LearnEng" className="w-full h-full object-contain drop-shadow-2xl" />
                     </div>
                     <CardTitle className="text-2xl font-bold tracking-tight">Welcome Back</CardTitle>
                     <CardDescription>Enter your credentials to access your roadmap</CardDescription>

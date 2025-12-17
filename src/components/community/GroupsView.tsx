@@ -8,10 +8,10 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import { Users, FolderGit2, ArrowRight, Plus, Search, Clock, CheckCircle2 } from 'lucide-react';
+import { Users, FolderGit2, ArrowRight, Plus, Search, Clock, CheckCircle2, Video } from 'lucide-react';
 
 export function GroupsView() {
-    const { groups, addGroup, requestToJoinGroup, setActiveGroup } = useCommunityStore();
+    const { groups, addGroup, requestToJoinGroup, setActiveGroup, setLiveStudioOpen } = useCommunityStore();
     const [isCreateOpen, setIsCreateOpen] = useState(false);
     const [name, setName] = useState("");
     const [topic, setTopic] = useState("");
@@ -50,6 +50,7 @@ export function GroupsView() {
     const handleJoinClick = (groupId: string, isJoined: boolean, hasRequested: boolean | undefined) => {
         if (isJoined) {
             setActiveGroup(groupId); // Enter group
+            useCommunityStore.getState().setActiveGroupTab('chat'); // Reset to chat tab to avoid blank state
         } else if (!hasRequested) {
             requestToJoinGroup(groupId); // Request to join
             // In a real app, this would show a toast. For MVP, button state updates.
@@ -161,20 +162,36 @@ export function GroupsView() {
                             </div>
                         </CardContent>
                         <CardFooter>
-                            <Button
-                                className="w-full"
-                                variant={group.isJoined ? "secondary" : "default"}
-                                onClick={() => handleJoinClick(group.id, group.isJoined, group.hasRequested)}
-                                disabled={group.hasRequested}
-                            >
-                                {group.isJoined ? (
-                                    <>Enter Group <ArrowRight className="w-4 h-4 ml-2" /></>
-                                ) : group.hasRequested ? (
-                                    <>Requested <CheckCircle2 className="w-4 h-4 ml-2" /></>
-                                ) : (
-                                    <>Join Community <Plus className="w-4 h-4 ml-2" /></>
+                            <div className="flex gap-2 w-full">
+                                <Button
+                                    className="flex-1"
+                                    variant={group.isJoined ? "secondary" : "default"}
+                                    onClick={() => handleJoinClick(group.id, group.isJoined, group.hasRequested)}
+                                    disabled={group.hasRequested}
+                                >
+                                    {group.isJoined ? (
+                                        <>Enter Group <ArrowRight className="w-4 h-4 ml-2" /></>
+                                    ) : group.hasRequested ? (
+                                        <>Requested <CheckCircle2 className="w-4 h-4 ml-2" /></>
+                                    ) : (
+                                        <>Join Community <Plus className="w-4 h-4 ml-2" /></>
+                                    )}
+                                </Button>
+                                {group.isJoined && (
+                                    <Button
+                                        variant="outline"
+                                        size="icon"
+                                        title="Join Video Chat"
+                                        onClick={() => {
+                                            setActiveGroup(group.id);
+                                            setLiveStudioOpen(true);
+                                        }}
+                                        className="text-indigo-500 hover:text-indigo-600 hover:bg-indigo-50 border-indigo-200 dark:border-indigo-900"
+                                    >
+                                        <Video className="w-4 h-4" />
+                                    </Button>
                                 )}
-                            </Button>
+                            </div>
                         </CardFooter>
                     </Card>
                 ))}

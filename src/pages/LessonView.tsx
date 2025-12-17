@@ -1,22 +1,43 @@
 import { useEffect, useState, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import ReactMarkdown from "react-markdown";
-import { Badge } from "@/components/ui/badge";
-import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
-import { vscDarkPlus } from "react-syntax-highlighter/dist/esm/styles/prism";
 import { useAppStore } from "@/store/useAppStore";
 import { generateLessonContent, generateQuiz, evaluateQuiz, type QuizQuestion, type QuizEvaluation } from "@/lib/ai-service";
-import { searchVideos } from "@/lib/youtube-ai-service";
 import { Button } from "@/components/ui/button";
-import { ArrowLeft, Loader2, MessageSquare, BookOpen, ChevronLeft, ChevronRight, ExternalLink, Video, Layout, Sparkles, Download, Edit3, Star, Bold, Italic, List, BrainCircuit, Volume2 } from "lucide-react";
+import { ArrowLeft, Loader2, MessageSquare, BookOpen, ChevronLeft, ChevronRight, ExternalLink, Video, Layout, Sparkles, Download, Edit3, Star, Bold, Italic, List, BrainCircuit, Clock, Play, Pause, Users } from "lucide-react";
 import { DoubtSolver } from "@/components/DoubtSolver";
-import { FloatingVoiceButton } from "@/components/FloatingVoiceButton";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { InteractiveCodeBlock } from "@/components/ui/InteractiveCodeBlock";
 import type { Topic, SubTopic } from "@/types";
+import { cn } from "@/lib/utils";
+
+// Simple hook to detect mobile breakpoint
+const useIsMobile = () => {
+    const [isMobile, setIsMobile] = useState(false);
+    useEffect(() => {
+        const checkMobile = () => setIsMobile(window.innerWidth < 768);
+        checkMobile();
+        window.addEventListener('resize', checkMobile);
+        return () => window.removeEventListener('resize', checkMobile);
+    }, []);
+    return isMobile;
+};
 
 export default function LessonView() {
     const { categoryId, topicId, subTopicId } = useParams();
     const navigate = useNavigate();
-    const { categories, lessonCache, cacheLesson, clearLessonCache, markSubTopicCompleted } = useAppStore();
+    const isMobile = useIsMobile();
+
+    const { categories, lessonCache, cacheLesson, clearLessonCache, markSubTopicCompleted, logTime } = useAppStore();
+
+    // Timer State
+    const [elapsedSeconds, setElapsedSeconds] = useState(0);
+    const [isTimerRunning, setIsTimerRunning] = useState(true); // Auto-start
+    const [showTimeLogDialog, setShowTimeLogDialog] = useState(false);
+    const [manualTimeInput, setManualTimeInput] = useState("0");
+
 
     const [content, setContent] = useState<string>("");
     const [videoId, setVideoId] = useState<string>("");
@@ -37,6 +58,19 @@ export default function LessonView() {
     const [showUrlInput, setShowUrlInput] = useState(true);
     const [showHighlights, setShowHighlights] = useState(false);
 
+    // Force disable "All Panels" on mobile
+    useEffect(() => {
+        if (isMobile && showAllPanels) {
+            setShowAllPanels(false);
+            // Default to Notes view if we were in all panels mode
+            setShowNotes(true);
+            setShowVideo(false);
+            setShowTutor(false);
+            setShowPersonalNotes(false);
+            setShowQuiz(false);
+        }
+    }, [isMobile, showAllPanels]);
+
     // Panel Widths
     const [notesPanelWidth, setNotesPanelWidth] = useState(350);
     const [tutorPanelWidth, setTutorPanelWidth] = useState(400);
@@ -54,6 +88,41 @@ export default function LessonView() {
     const [quizResult, setQuizResult] = useState<QuizEvaluation | null>(null);
     const [isQuizLoading, setIsQuizLoading] = useState(false);
     const [isSubmittingQuiz, setIsSubmittingQuiz] = useState(false);
+
+    // AI Context State
+    const [focusedCode, setFocusedCode] = useState<string | undefined>(undefined);
+
+
+    // Timer Effect
+    useEffect(() => {
+        let interval: any;
+        if (isTimerRunning) {
+            interval = setInterval(() => {
+                setElapsedSeconds(prev => prev + 1);
+            }, 1000);
+        }
+        return () => clearInterval(interval);
+    }, [isTimerRunning]);
+
+    // Format helper
+    const formatTime = (seconds: number) => {
+        const mins = Math.floor(seconds / 60);
+        const secs = seconds % 60;
+        return `${mins}:${secs.toString().padStart(2, '0')}`;
+    };
+
+
+
+    const handleManualLogOnly = () => {
+        if (!categoryId || !topicId || !currentSubTopic) return;
+        const minutes = parseInt(manualTimeInput) || 0;
+        if (minutes > 0) {
+            logTime(categoryId, topicId, currentSubTopic.id, minutes);
+        }
+        markSubTopicCompleted(categoryId, topicId, currentSubTopic.id);
+        setShowTimeLogDialog(false);
+        navigate(`/category/${categoryId}`);
+    };
 
     useEffect(() => {
         if (!categoryId || !topicId) return;
@@ -173,12 +242,10 @@ export default function LessonView() {
     }, [personalNotes, categoryId, topicId]);
 
     const handleComplete = () => {
-        if (categoryId && topicId && currentTopic) {
-            currentTopic.subtopics.forEach(sub => {
-                markSubTopicCompleted(categoryId, topicId, sub.id);
-            });
-            navigate(`/category/${categoryId}`);
-        }
+        // Pause timer on complete click
+        setIsTimerRunning(false);
+        setManualTimeInput(Math.ceil(elapsedSeconds / 60).toString());
+        setShowTimeLogDialog(true);
     };
 
     // Handler functions for notes features
@@ -292,23 +359,15 @@ export default function LessonView() {
         if (!currentTopic) return;
         setIsGeneratingNotes(true);
         try {
-            const { generateWithFallback } = await import("@/lib/ai-service");
-            const prompt = `Find the BEST YouTube tutorial video for: "${currentTopic.title}". Return ONLY the full YouTube URL.`;
-            const aiResponse = await generateWithFallback(prompt);
-            const urlMatch = aiResponse.match(/https:\/\/(?:www\.)?youtube\.com\/watch\?v=([a-zA-Z0-9_-]{11})/);
+            const { getVideoForTopic } = await import("@/lib/youtube-ai-service");
+            const recommendedId = await getVideoForTopic(currentTopic.title);
 
-            if (urlMatch) {
-                setCustomUrl(urlMatch[0]);
-                setVideoId(urlMatch[1]);
-                setShowUrlInput(false);
-            } else {
-                const results = await searchVideos(`${currentTopic.title} tutorial`, 1);
-                if (results.videos.length > 0) {
-                    const videoUrl = `https://www.youtube.com/watch?v=${results.videos[0].id}`;
-                    setCustomUrl(videoUrl);
-                    setVideoId(results.videos[0].id);
-                    setShowUrlInput(false);
+            if (recommendedId) {
+                setVideoId(recommendedId);
+                if (!recommendedId.startsWith('SEARCH:')) {
+                    setCustomUrl(`https://www.youtube.com/watch?v=${recommendedId}`);
                 }
+                setShowUrlInput(false);
             }
         } catch (error) {
             console.error("AI recommendation failed:", error);
@@ -364,148 +423,173 @@ ${highlightsList}
         document.body.removeChild(element);
     };
 
+    const switchPanel = (panel: 'notes' | 'video' | 'tutor' | 'quiz' | 'personal') => {
+        setShowNotes(panel === 'notes');
+        setShowVideo(panel === 'video');
+        setShowTutor(panel === 'tutor');
+        setShowQuiz(panel === 'quiz');
+        setShowPersonalNotes(panel === 'personal');
+        setShowAllPanels(false);
+    };
+
     if (!currentTopic) return <div>Topic not found</div>;
 
     return (
         <div className="fixed inset-0 bg-background flex flex-col">
-            {/* Top Bar */}
-            <div className="h-12 bg-card border-b flex items-center gap-2 px-4 shrink-0 z-10">
-                <Button variant="ghost" size="sm" onClick={() => navigate(-1)} className="gap-2">
+            {/* Top Bar - Responsive split: Mobile vs Desktop */}
+            <div className="h-14 md:h-12 bg-card border-b flex items-center gap-2 px-3 md:px-4 shrink-0 z-10 transition-all">
+                <Button variant="ghost" size="sm" onClick={() => navigate(-1)} className="gap-2 shrink-0">
                     <ArrowLeft className="h-4 w-4" />
-                    Back
+                    <span className="hidden md:inline">Back</span>
                 </Button>
-                <div className="flex-1 text-center font-semibold truncate px-4">
-                    {currentTopic.title}
+
+                {/* Mobile Header Title Area */}
+                <div className="flex-1 min-w-0 md:hidden flex flex-col px-2">
+                    <span className="font-semibold text-sm truncate">{currentTopic.title}</span>
+                    <span className="text-xs text-muted-foreground truncate">{currentSubTopic?.title}</span>
                 </div>
-                <Button
-                    variant={showNotes && !showVideo && !showTutor ? "default" : "outline"}
-                    size="sm"
-                    onClick={() => {
-                        setShowNotes(true);
-                        setShowVideo(false);
-                        setShowTutor(false);
-                        setShowAllPanels(false);
-                    }}
-                    className="gap-2"
-                >
-                    <BookOpen className="h-4 w-4" />
-                    Notes
-                </Button>
-                <Button
-                    variant={showVideo && !showNotes && !showTutor ? "default" : "outline"}
-                    size="sm"
-                    onClick={() => {
-                        setShowNotes(false);
-                        setShowVideo(true);
-                        setShowTutor(false);
-                        setShowAllPanels(false);
-                    }}
-                    className="gap-2"
-                >
-                    <Video className="h-4 w-4" />
-                    Video
-                </Button>
-                <Button
-                    variant={showTutor && !showNotes && !showVideo && !showQuiz ? "default" : "outline"}
-                    size="sm"
-                    onClick={() => {
-                        setShowNotes(false);
-                        setShowVideo(false);
-                        setShowTutor(true);
-                        setShowPersonalNotes(false);
-                        setShowQuiz(false);
-                        setShowAllPanels(false);
-                    }}
-                    className="gap-2"
-                >
-                    <MessageSquare className="h-4 w-4" />
-                    AI Tutor
-                </Button>
-                <Button
-                    variant={showQuiz && !showNotes && !showVideo && !showTutor ? "default" : "outline"}
-                    size="sm"
-                    onClick={() => {
-                        // Load quiz if empty
-                        if (quizQuestions.length === 0 && currentTopic && currentSubTopic) {
-                            handleLoadQuiz(currentTopic, currentSubTopic);
-                        }
-                        setShowNotes(false);
-                        setShowVideo(false);
-                        setShowTutor(false);
-                        setShowPersonalNotes(false);
-                        setShowQuiz(true);
-                        setShowAllPanels(false);
-                    }}
-                    className="gap-2"
-                >
-                    <BrainCircuit className="h-4 w-4" />
-                    Quiz
-                </Button>
-                <Button
-                    variant={showPersonalNotes && !showNotes && !showVideo && !showTutor && !showQuiz ? "default" : "outline"}
-                    size="sm"
-                    onClick={() => {
-                        setShowNotes(false);
-                        setShowVideo(false);
-                        setShowTutor(false);
-                        setShowQuiz(false);
-                        setShowPersonalNotes(true);
-                        setShowAllPanels(false);
-                    }}
-                    className="gap-2"
-                >
-                    <BookOpen className="h-4 w-4" />
-                    Personal Notes
-                </Button>
-                <Button
-                    variant={showAllPanels ? "default" : "outline"}
-                    size="sm"
-                    onClick={() => {
-                        setShowNotes(true);
-                        setShowVideo(true);
-                        setShowTutor(true);
-                        setShowQuiz(false);
-                        setShowPersonalNotes(true);
-                        setShowAllPanels(true);
-                    }}
-                    className="gap-2 mr-2"
-                >
-                    <Layout className="h-4 w-4" />
-                    All Panels
-                </Button>
+
+                {/* Desktop Header Title Area */}
+                <div className="flex-1 text-center font-semibold truncate px-4 hidden md:flex items-center justify-center gap-4">
+                    <span>{currentTopic.title}</span>
+                    {/* Timer Badge */}
+                    <div className="flex items-center gap-2 bg-muted/50 px-2 py-1 rounded-md text-xs font-normal border">
+                        <Clock className="h-3 w-3 text-blue-500" />
+                        <span className="font-mono w-[36px] text-center">{formatTime(elapsedSeconds)}</span>
+                        <button onClick={() => setIsTimerRunning(!isTimerRunning)} className="hover:text-primary">
+                            {isTimerRunning ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+                        </button>
+                    </div>
+                </div>
+
+                {/* Mobile Timer Compact */}
+                <div className="md:hidden flex items-center gap-2 mr-2">
+                    <div className="bg-muted/50 px-2 py-1 rounded-md text-xs font-mono border">
+                        {formatTime(elapsedSeconds)}
+                    </div>
+                </div>
+
+                {/* Community Link (Resolves "Where is video meeting in study?") */}
                 <Button
                     variant="ghost"
                     size="sm"
-                    onClick={() => {
-                        // Clear specific subtopic content
-                        const subId = subTopicId || (currentTopic?.subtopics[0]?.id);
-                        if (subId) {
-                            const contentKey = `${categoryId}-${topicId}-${subId}`;
-                            clearLessonCache(contentKey);
-                            window.location.reload();
-                        }
-                    }}
-                    className="mr-2"
-                    title="Clear cache and reload"
+                    className="hidden lg:flex items-center gap-2 text-indigo-400 hover:text-indigo-300 hover:bg-indigo-500/10 mr-2"
+                    onClick={() => navigate('/groups')}
+                    title="Find a Study Group or Video Meeting"
                 >
-                    <Loader2 className="h-4 w-4" />
+                    <Users className="h-4 w-4" />
+                    <span>Study Groups</span>
                 </Button>
-                <Button size="sm" onClick={handleComplete} className="bg-green-600 hover:bg-green-700">
-                    Complete
+
+                {/* Desktop Navigation Buttons */}
+                <div className="hidden md:flex items-center gap-2">
+                    <Button
+                        variant={showNotes && !showVideo && !showTutor ? "default" : "outline"}
+                        size="sm"
+                        onClick={() => switchPanel('notes')}
+                        className="gap-2"
+                    >
+                        <BookOpen className="h-4 w-4" />
+                        Notes
+                    </Button>
+                    <Button
+                        variant={showVideo && !showNotes && !showTutor ? "default" : "outline"}
+                        size="sm"
+                        onClick={() => switchPanel('video')}
+                        className="gap-2"
+                    >
+                        <Video className="h-4 w-4" />
+                        Video
+                    </Button>
+                    <Button
+                        variant={showTutor && !showNotes && !showVideo && !showQuiz ? "default" : "outline"}
+                        size="sm"
+                        onClick={() => switchPanel('tutor')}
+                        className="gap-2"
+                    >
+                        <MessageSquare className="h-4 w-4" />
+                        AI Tutor
+                    </Button>
+                    <Button
+                        variant={showQuiz && !showNotes && !showVideo && !showTutor ? "default" : "outline"}
+                        size="sm"
+                        onClick={() => {
+                            if (quizQuestions.length === 0 && currentTopic && currentSubTopic) {
+                                handleLoadQuiz(currentTopic, currentSubTopic);
+                            }
+                            switchPanel('quiz');
+                        }}
+                        className="gap-2"
+                    >
+                        <BrainCircuit className="h-4 w-4" />
+                        Quiz
+                    </Button>
+                    <Button
+                        variant={showPersonalNotes && !showNotes && !showVideo && !showTutor && !showQuiz ? "default" : "outline"}
+                        size="sm"
+                        onClick={() => switchPanel('personal')}
+                        className="gap-2"
+                    >
+                        <BookOpen className="h-4 w-4" />
+                        Personal Notes
+                    </Button>
+                    <Button
+                        variant={showAllPanels ? "default" : "outline"}
+                        size="sm"
+                        onClick={() => {
+                            setShowNotes(true);
+                            setShowVideo(true);
+                            setShowTutor(true);
+                            setShowQuiz(false);
+                            setShowPersonalNotes(true);
+                            setShowAllPanels(true);
+                        }}
+                        className="gap-2 mr-2"
+                    >
+                        <Layout className="h-4 w-4" />
+                        All Panels
+                    </Button>
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                            const subId = subTopicId || (currentTopic?.subtopics[0]?.id);
+                            if (subId) {
+                                const contentKey = `${categoryId}-${topicId}-${subId}`;
+                                clearLessonCache(contentKey);
+                                window.location.reload();
+                            }
+                        }}
+                        className="mr-2"
+                        title="Clear cache and reload"
+                    >
+                        <Loader2 className="h-4 w-4" />
+                    </Button>
+                </div>
+
+                <Button size="sm" onClick={handleComplete} className="bg-green-600 hover:bg-green-700 whitespace-nowrap">
+                    {isMobile ? <span className="text-xs">Done</span> : "Complete"}
                 </Button>
             </div>
 
             {/* Main Layout */}
-            <div className="flex-1 flex overflow-hidden">
+            <div className="flex-1 flex overflow-hidden relative pb-16 md:pb-0">
                 {/* AI Notes Panel */}
                 {showNotes && (
-                    <div className={`notes-panel ${showAllPanels || (showNotes && showVideo) || (showNotes && showPersonalNotes) ? 'border-r' : 'flex-1'} bg-gradient-to-b from-card to-card/50 flex flex-col shrink-0`} style={(showAllPanels || (showNotes && showVideo) || (showNotes && showPersonalNotes)) ? { width: `${notesPanelWidth}px` } : {}}>
+                    <div
+                        className={cn(
+                            "notes-panel bg-gradient-to-b from-card to-card/50 flex flex-col shrink-0 transition-all",
+                            (showAllPanels || (showNotes && showVideo) || (showNotes && showPersonalNotes)) ? 'border-r' : 'flex-1',
+                            isMobile ? 'w-full absolute inset-0 z-0' : ''
+                        )}
+                        style={(showAllPanels || (showNotes && showVideo) || (showNotes && showPersonalNotes)) && !isMobile ? { width: `${notesPanelWidth}px` } : {}}
+                    >
                         <div className="flex items-center justify-between px-4 py-3 border-b bg-primary/10 backdrop-blur-sm">
                             <div className="flex items-center gap-2">
                                 <BookOpen className="h-5 w-5 text-primary" />
                                 <h3 className="font-semibold text-primary text-lg">AI Notes</h3>
                             </div>
-                            {(showAllPanels || (showNotes && showVideo) || (showNotes && showPersonalNotes) || (showNotes && showTutor)) && (
+                            {(showAllPanels || (showNotes && showVideo) || (showNotes && showPersonalNotes) || (showNotes && showTutor)) && !isMobile && (
                                 <div className="flex items-center gap-1">
                                     <Button
                                         variant="ghost"
@@ -539,7 +623,7 @@ ${highlightsList}
                         </div>
 
                         {/* Edit Controls */}
-                        <div className="px-4 py-2 border-b flex items-center gap-2 bg-muted/30">
+                        <div className="px-4 py-2 border-b flex items-center gap-2 bg-muted/30 overflow-x-auto">
                             <Button
                                 variant={isEditingAINotes ? 'default' : 'outline'}
                                 size="sm"
@@ -580,10 +664,25 @@ ${highlightsList}
                                     )}
                                 </>
                             )}
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => {
+                                    const subId = subTopicId || (currentTopic?.subtopics[0]?.id);
+                                    if (subId) {
+                                        const contentKey = `${categoryId}-${topicId}-${subId}`;
+                                        clearLessonCache(contentKey);
+                                        window.location.reload();
+                                    }
+                                }}
+                                title="Regenerate"
+                            >
+                                <Loader2 className="h-4 w-4" />
+                            </Button>
                         </div>
 
                         {/* Content Area */}
-                        <div className="flex-1 overflow-y-auto p-6 custom-scrollbar bg-card/50">
+                        <div className="flex-1 overflow-y-auto p-4 md:p-6 custom-scrollbar bg-card/50">
                             {isLoading ? (
                                 <div className="flex flex-col items-center justify-center h-full gap-4">
                                     <Loader2 className="h-12 w-12 animate-spin text-primary" />
@@ -602,22 +701,72 @@ ${highlightsList}
                                         components={{
                                             code({ node, inline, className, children, ...props }: any) {
                                                 const match = /language-(\w+)/.exec(className || "");
-                                                return !inline && match ? (
-                                                    <SyntaxHighlighter
-                                                        style={vscDarkPlus}
-                                                        language={match[1]}
-                                                        PreTag="div"
-                                                        className="text-sm rounded-lg"
-                                                        {...props}
-                                                    >
-                                                        {String(children).replace(/\n$/, "")}
-                                                    </SyntaxHighlighter>
-                                                ) : (
+                                                const language = match ? match[1] : 'text';
+
+                                                if (!inline && match) {
+                                                    return (
+                                                        <InteractiveCodeBlock
+                                                            language={language}
+                                                            initialCode={String(children).replace(/\n$/, "")}
+                                                            onAskAI={(code) => {
+                                                                setFocusedCode(code);
+                                                                setShowTutor(true);
+                                                                if (!showAllPanels && isMobile) {
+                                                                    switchPanel('tutor');
+                                                                }
+                                                            }}
+                                                        />
+                                                    );
+                                                }
+                                                return (
                                                     <code className={className} {...props}>
                                                         {children}
                                                     </code>
                                                 );
-                                            }
+                                            },
+                                            blockquote: ({ children }) => {
+                                                // Check content to determine type (Tip, Warning, Note)
+                                                // We can't easily parse children here if it's complex, so we'll default to a generic "Callout" style
+                                                // The prompt uses > **Tip:** which renders as blockquote > strong.
+                                                // We can use CSS to style this nicely.
+                                                return (
+                                                    <blockquote className="border-l-4 border-primary/50 bg-primary/5 p-4 my-4 rounded-r-lg italic text-muted-foreground shadow-sm">
+                                                        {children}
+                                                    </blockquote>
+                                                );
+                                            },
+                                            h1: ({ children }) => (
+                                                <h1 className="scroll-m-20 text-4xl font-extrabold tracking-tight lg:text-5xl border-b pb-4 mb-8 mt-2 text-primary">
+                                                    {children}
+                                                </h1>
+                                            ),
+                                            h2: ({ children }) => (
+                                                <h2 className="scroll-m-20 border-b pb-2 text-3xl font-semibold tracking-tight first:mt-0 mb-4 mt-8 text-foreground/90 flex items-center gap-2">
+                                                    <span className="w-1.5 h-8 bg-primary rounded-full inline-block"></span>
+                                                    {children}
+                                                </h2>
+                                            ),
+                                            h3: ({ children }) => (
+                                                <h3 className="scroll-m-20 text-2xl font-semibold tracking-tight mb-3 mt-6 text-foreground/80">
+                                                    {children}
+                                                </h3>
+                                            ),
+                                            ul: ({ children }) => (
+                                                <ul className="my-6 ml-6 list-none space-y-2">
+                                                    {children}
+                                                </ul>
+                                            ),
+                                            li: ({ children }) => (
+                                                <li className="flex gap-2 items-start">
+                                                    <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-primary shrink-0" />
+                                                    <span>{children}</span>
+                                                </li>
+                                            ),
+                                            strong: ({ children }) => (
+                                                <strong className="font-bold text-primary bg-primary/10 px-1 py-0.5 rounded-md">
+                                                    {children}
+                                                </strong>
+                                            )
                                         }}
                                     >
                                         {content}
@@ -638,9 +787,12 @@ ${highlightsList}
 
                 {/* Video Panel */}
                 {showVideo && (
-                    <div className={`${showAllPanels ? 'flex-1' : 'flex-1'} flex flex-col bg-card`}>
+                    <div className={cn(
+                        "flex flex-col bg-card",
+                        isMobile ? 'w-full absolute inset-0 z-0' : (showAllPanels ? 'flex-1' : 'flex-1')
+                    )}>
                         <div className="p-4 border-b space-y-3 relative">
-                            {showAllPanels && (
+                            {showAllPanels && !isMobile && (
                                 <div className="absolute top-2 right-2">
                                     <Button
                                         variant="ghost"
@@ -654,26 +806,28 @@ ${highlightsList}
                                 </div>
                             )}
                             {(!videoId || showUrlInput) ? (
-                                <div className="flex items-center gap-2">
-                                    <input
-                                        type="text"
-                                        value={customUrl}
-                                        onChange={(e) => setCustomUrl(e.target.value)}
-                                        placeholder="Paste YouTube URL here..."
-                                        className="flex-1 px-4 py-2 rounded-lg border bg-background"
-                                    />
-                                    <Button
-                                        onClick={() => {
-                                            const match = customUrl.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([^&\s]+)/);
-                                            if (match) {
-                                                setVideoId(match[1]);
-                                                setShowUrlInput(false);
-                                            }
-                                        }}
-                                        disabled={!customUrl}
-                                    >
-                                        Load Video
-                                    </Button>
+                                <div className="flex flex-col md:flex-row items-center gap-2">
+                                    <div className="flex w-full gap-2">
+                                        <input
+                                            type="text"
+                                            value={customUrl}
+                                            onChange={(e) => setCustomUrl(e.target.value)}
+                                            placeholder="Paste YouTube URL here..."
+                                            className="flex-1 px-4 py-2 rounded-lg border bg-background"
+                                        />
+                                        <Button
+                                            onClick={() => {
+                                                const match = customUrl.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([^&\s]+)/);
+                                                if (match) {
+                                                    setVideoId(match[1]);
+                                                    setShowUrlInput(false);
+                                                }
+                                            }}
+                                            disabled={!customUrl}
+                                        >
+                                            Load
+                                        </Button>
+                                    </div>
                                     {videoId && (
                                         <Button
                                             variant="ghost"
@@ -697,11 +851,11 @@ ${highlightsList}
                                         className="gap-2"
                                     >
                                         <Video className="h-4 w-4" />
-                                        Change Video
+                                        Change
                                     </Button>
                                 </div>
                             )}
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
                                 <Button
                                     variant="outline"
                                     size="sm"
@@ -710,7 +864,7 @@ ${highlightsList}
                                     className="gap-2"
                                 >
                                     <Sparkles className="h-4 w-4" />
-                                    {isGeneratingNotes ? "Finding..." : "AI Recommend"}
+                                    {isGeneratingNotes ? "Finding..." : (isMobile ? "Recommend" : "Recommend Best Video")}
                                 </Button>
                                 <Button
                                     variant="outline"
@@ -722,9 +876,9 @@ ${highlightsList}
                                     className="gap-2"
                                 >
                                     <ExternalLink className="h-4 w-4" />
-                                    Search YouTube
+                                    Search
                                 </Button>
-                                {videoId && (
+                                {videoId && !videoId.startsWith('SEARCH:') && (
                                     <>
                                         <Button
                                             variant="outline"
@@ -734,7 +888,7 @@ ${highlightsList}
                                             className="gap-2"
                                         >
                                             <Loader2 className={`h-4 w-4 ${isGeneratingNotes ? 'animate-spin' : ''}`} />
-                                            Generate Notes
+                                            Notes
                                         </Button>
                                         <Button
                                             variant="outline"
@@ -749,417 +903,54 @@ ${highlightsList}
                                 )}
                             </div>
                         </div>
-                        <div className="flex-1 flex items-center justify-center p-6">
+                        <div className="flex-1 flex items-center justify-center p-2 md:p-6 bg-black/5">
                             {videoId ? (
-                                <div className="w-full h-full">
-                                    <iframe
-                                        width="100%"
-                                        height="100%"
-                                        src={`https://www.youtube.com/embed/${videoId}`}
-                                        title="YouTube video player"
-                                        frameBorder="0"
-                                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                                        allowFullScreen
-                                        className="rounded-lg"
-                                    />
-                                </div>
-                            ) : (
-                                <div className="text-center text-muted-foreground">
-                                    <Video className="h-16 w-16 mx-auto mb-4 opacity-50" />
-                                    <p className="mb-2">Paste a YouTube URL or use AI to find the best video</p>
-                                    <Button
-                                        variant="outline"
-                                        onClick={handleGetAIRecommendation}
-                                        disabled={isGeneratingNotes}
-                                        className="gap-2 mt-4"
-                                    >
-                                        <Sparkles className="h-4 w-4" />
-                                        Get AI Recommendation
-                                    </Button>
-                                </div>
-                            )}
-                        </div>
-                    </div>
-                )}
-
-                {/* Personal Notes Panel */}
-                {showPersonalNotes && (
-                    <div className={`notes-panel ${showAllPanels || (showPersonalNotes && showVideo) || (showPersonalNotes && showTutor) ? 'border-r' : 'flex-1'} bg-gradient-to-b from-card to-card/50 flex flex-col shrink-0`} style={(showAllPanels || (showPersonalNotes && showVideo)) ? { width: `${personalNotesPanelWidth}px` } : {}}>
-                        <div className="flex items-center justify-between px-4 py-3 border-b bg-primary/10 backdrop-blur-sm">
-                            <div className="flex items-center gap-2">
-                                <BookOpen className="h-5 w-5 text-primary" />
-                                <h3 className="font-semibold text-primary text-lg">Personal Notes</h3>
-                            </div>
-                            {(showAllPanels || (showPersonalNotes && showVideo)) && (
-                                <div className="flex items-center gap-1">
-                                    <Button
-                                        variant="ghost"
-                                        size="sm"
-                                        className="h-7 w-7 p-0"
-                                        onClick={() => setPersonalNotesPanelWidth(Math.max(250, personalNotesPanelWidth - 50))}
-                                        title="Decrease width"
-                                    >
-                                        <ChevronLeft className="h-4 w-4" />
-                                    </Button>
-                                    <Button
-                                        variant="ghost"
-                                        size="sm"
-                                        className="h-7 w-7 p-0"
-                                        onClick={() => setPersonalNotesPanelWidth(Math.min(600, personalNotesPanelWidth + 50))}
-                                        title="Increase width"
-                                    >
-                                        <ChevronRight className="h-4 w-4" />
-                                    </Button>
-                                    <Button
-                                        variant="ghost"
-                                        size="sm"
-                                        className="h-7 w-7 p-0 ml-1 text-muted-foreground hover:text-foreground"
-                                        onClick={() => setShowPersonalNotes(false)}
-                                        title="Close Personal Notes"
-                                    >
-                                        ✕
-                                    </Button>
-                                </div>
-                            )}
-                        </div>
-
-                        <div className="flex-1 overflow-y-auto custom-scrollbar bg-card/50 p-4 flex flex-col gap-6">
-                            {/* Highlights Section (Moved to Top) */}
-                            <div className="flex flex-col shrink-0">
-                                <Button
-                                    variant="ghost"
-                                    onClick={() => setShowHighlights(!showHighlights)}
-                                    className="justify-between w-full font-semibold text-sm text-muted-foreground mb-2 flex items-center gap-2 hover:bg-muted/50 p-2 h-auto"
-                                >
-                                    <div className="flex items-center gap-2">
-                                        <Star className="h-4 w-4 text-yellow-400" />
-                                        HIGHLIGHTS ({highlights.length})
-                                    </div>
-                                    <ChevronRight className={`h-4 w-4 transition-transform duration-200 ${showHighlights ? 'rotate-90' : ''}`} />
-                                </Button>
-
-                                {showHighlights && (
-                                    highlights.length === 0 ? (
-                                        <div className="flex flex-col items-center justify-center h-40 text-muted-foreground gap-2 p-6 border-2 border-dashed rounded-lg bg-muted/20 animate-in fade-in slide-in-from-top-2 duration-200 mb-4">
-                                            <Star className="h-8 w-8 opacity-30" />
-                                            <p className="text-xs text-center">Select text in AI Notes and click "Highlight Selected" to save here.</p>
-                                        </div>
-                                    ) : (
-                                        <div className="h-64 overflow-y-auto pr-2 custom-scrollbar border rounded-lg bg-card/30 mb-4 animate-in fade-in slide-in-from-top-2 duration-200">
-                                            <div className="space-y-3 p-2">
-                                                {highlights.map((highlight) => (
-                                                    <div key={highlight.id} className="p-3 bg-yellow-500/10 border border-yellow-500/30 rounded-lg group relative hover:shadow-md transition-all">
-                                                        <div className="flex items-start justify-between gap-2">
-                                                            <div className="flex-1">
-                                                                <p className="text-sm font-medium text-yellow-200 line-clamp-3 group-hover:line-clamp-none transition-all">{highlight.text}</p>
-                                                                {highlight.context && (
-                                                                    <p className="text-xs text-muted-foreground mt-1 truncate border-l-2 border-primary/20 pl-2">
-                                                                        {highlight.context}
-                                                                    </p>
-                                                                )}
-                                                            </div>
-                                                            <Button
-                                                                variant="ghost"
-                                                                size="sm"
-                                                                onClick={() => handleDeleteHighlight(highlight.id)}
-                                                                className="h-6 w-6 p-0 text-red-400 hover:text-red-300 opacity-0 group-hover:opacity-100 transition-opacity absolute top-2 right-2 bg-background/80 shadow-sm"
-                                                                title="Delete highlight"
-                                                            >
-                                                                ✕
-                                                            </Button>
-                                                        </div>
-                                                    </div>
-                                                ))}
-                                            </div>
-                                        </div>
-                                    )
-                                )}
-                            </div>
-
-                            {/* Personal Notes Section (Fills remaining space) */}
-                            <div className="flex flex-col flex-1 min-h-0">
-                                <div className="flex items-center justify-between mb-2">
-                                    <h4 className="font-semibold text-sm text-muted-foreground flex items-center gap-2">
-                                        <Edit3 className="h-4 w-4" /> YOUR NOTES
-                                    </h4>
-                                    <div className="text-xs text-muted-foreground">
-                                        Auto-saves every 2s • {personalNotes.length} chars
-                                    </div>
-                                </div>
-
-                                <div className="flex gap-1 bg-muted/50 p-1 rounded-md mb-2 w-fit">
-                                    <Button
-                                        variant="ghost"
-                                        size="sm"
-                                        className="h-6 w-6 p-0 hover:bg-background"
-                                        onClick={() => insertMarkdown('**', 'bold text')}
-                                        title="Bold (Ctrl+B)"
-                                    >
-                                        <Bold className="h-3 w-3" />
-                                    </Button>
-                                    <Button
-                                        variant="ghost"
-                                        size="sm"
-                                        className="h-6 w-6 p-0 hover:bg-background"
-                                        onClick={() => insertMarkdown('*', 'italic text')}
-                                        title="Italic (Ctrl+I)"
-                                    >
-                                        <Italic className="h-3 w-3" />
-                                    </Button>
-                                    <Button
-                                        variant="ghost"
-                                        size="sm"
-                                        className="h-6 w-6 p-0 hover:bg-background"
-                                        onClick={() => insertMarkdown('- ', 'list item')}
-                                        title="List"
-                                    >
-                                        <List className="h-3 w-3" />
-                                    </Button>
-                                </div>
-
-                                <textarea
-                                    ref={personalNotesRef}
-                                    value={personalNotes}
-                                    onChange={(e) => setPersonalNotes(e.target.value)}
-                                    className="flex-1 p-4 bg-background border rounded-lg resize-none focus:ring-2 focus:ring-primary/50 transition-all font-mono text-sm"
-                                    placeholder="Write your personal notes here... (Markdown supported)"
-                                />
-                            </div>
-                        </div>
-                    </div>
-                )}
-
-                {/* Quiz Panel */}
-                {showQuiz && (
-                    <div className={`quiz-panel ${showAllPanels ? 'border-r' : 'flex-1'} bg-card flex flex-col shrink-0`} style={showAllPanels ? { width: '400px' } : {}}>
-                        <div className="flex items-center justify-between px-4 py-3 border-b bg-primary/5">
-                            <div className="flex items-center gap-2">
-                                <BrainCircuit className="h-5 w-5 text-primary" />
-                                <h3 className="font-semibold text-primary text-lg">
-                                    {quizResult ? "Quiz Results" : "Mastery Quiz"}
-                                </h3>
-                            </div>
-                            {quizQuestions.length > 0 && !quizResult && (
-                                <Badge variant="secondary">
-                                    {Object.keys(userAnswers).length}/{quizQuestions.length} Answered
-                                </Badge>
-                            )}
-                            {showAllPanels && (
-                                <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    className="h-7 w-7 p-0 ml-2 text-muted-foreground hover:text-foreground"
-                                    onClick={() => setShowQuiz(false)}
-                                    title="Close Quiz Panel"
-                                >
-                                    ✕
-                                </Button>
-                            )}
-                        </div>
-
-                        <div className="flex-1 overflow-y-auto custom-scrollbar p-6">
-                            {isQuizLoading ? (
-                                <div className="flex flex-col items-center justify-center h-full gap-4">
-                                    <Loader2 className="h-10 w-10 animate-spin text-primary" />
-                                    <p className="text-muted-foreground">Generating unique questions for your level...</p>
-                                </div>
-                            ) : quizResult ? (
-                                <div className="space-y-6">
-                                    {/* Result Header */}
-                                    <div className={`p-6 rounded-xl border-2 text-center ${(quizResult.score / quizResult.maxScore) > 0.7
-                                        ? "border-green-500 bg-green-500/10"
-                                        : "border-orange-500 bg-orange-500/10"
-                                        }`}>
-                                        <h2 className="text-3xl font-bold mb-2">
-                                            {quizResult.score} / {quizResult.maxScore}
-                                        </h2>
-                                        <p className="text-lg font-medium opacity-90">
-                                            {(quizResult.score / quizResult.maxScore) > 0.7 ? "Excellent Mastery! 🌟" : "Needs Review 📚"}
+                                videoId.startsWith('SEARCH:') ? (
+                                    <div className="text-center text-muted-foreground p-4">
+                                        <ExternalLink className="h-12 w-12 md:h-16 md:w-16 mx-auto mb-4 opacity-50" />
+                                        <h3 className="text-lg font-semibold mb-2">Video Selection Required</h3>
+                                        <p className="mb-4 max-w-md mx-auto">
+                                            We couldn't automatically verify a single best video for "<strong>{currentTopic.title}</strong>".
                                         </p>
-                                    </div>
-
-                                    {/* Feedback & Suggestions */}
-                                    <div className="space-y-4">
-                                        <h4 className="font-semibold flex items-center gap-2">
-                                            <MessageSquare className="h-4 w-4" /> AI Feedback
-                                        </h4>
-                                        <div className="prose prose-sm dark:prose-invert bg-muted/30 p-4 rounded-lg">
-                                            <ReactMarkdown>{quizResult.feedback}</ReactMarkdown>
-                                        </div>
-
-                                        <div className="grid gap-2">
-                                            {quizResult.suggestions.map((tip, idx) => (
-                                                <div key={idx} className="flex gap-2 text-sm text-muted-foreground p-2 bg-muted/20 rounded">
-                                                    <Sparkles className="h-4 w-4 text-yellow-500 shrink-0" />
-                                                    {tip}
-                                                </div>
-                                            ))}
-                                        </div>
-                                    </div>
-
-                                    {/* Productive Notes */}
-                                    <div className="border-t pt-6">
-                                        <div className="flex items-center justify-between mb-4">
-                                            <h4 className="font-semibold text-lg flex items-center gap-2 text-primary">
-                                                <BookOpen className="h-5 w-5" /> Productive Notes
-                                            </h4>
-                                            <Button variant="outline" size="sm" onClick={() => {
-                                                const blob = new Blob([quizResult.productiveNotes], { type: 'text/markdown' });
-                                                const url = URL.createObjectURL(blob);
-                                                const a = document.createElement('a');
-                                                a.href = url;
-                                                a.download = `Review-Notes-${new Date().toISOString()}.md`;
-                                                a.click();
-                                            }}>
-                                                <Download className="h-4 w-4 mr-2" /> Save Notes
-                                            </Button>
-                                        </div>
-                                        <div className="prose prose-invert max-w-none bg-card/50 p-6 rounded-xl border shadow-sm">
-                                            <ReactMarkdown components={{
-                                                code({ node, inline, className, children, ...props }: any) {
-                                                    const match = /language-(\w+)/.exec(className || "");
-                                                    return !inline && match ? (
-                                                        <SyntaxHighlighter
-                                                            style={vscDarkPlus}
-                                                            language={match[1]}
-                                                            PreTag="div"
-                                                            className="text-sm rounded-lg"
-                                                            {...props}
-                                                        >
-                                                            {String(children).replace(/\n$/, "")}
-                                                        </SyntaxHighlighter>
-                                                    ) : (
-                                                        <code className={className} {...props}>
-                                                            {children}
-                                                        </code>
-                                                    );
-                                                }
-                                            }}>
-                                                {quizResult.productiveNotes}
-                                            </ReactMarkdown>
-                                        </div>
-                                    </div>
-
-                                    <Button
-                                        variant="outline"
-                                        onClick={() => {
-                                            setQuizResult(null);
-                                            setQuizQuestions([]);
-                                            setUserAnswers({});
-                                            handleLoadQuiz(currentTopic!, currentSubTopic!);
-                                        }}
-                                        className="w-full h-11 border-dashed hover:border-solid hover:bg-muted/50 transition-all font-medium"
-                                    >
-                                        Retake Quiz (New Questions)
-                                    </Button>
-                                </div>
-                            ) : (
-                                <div className="space-y-8">
-                                    {quizQuestions.map((q, idx) => (
-                                        <div key={q.id} className="space-y-3 p-4 border rounded-xl bg-card/50">
-                                            <div className="flex gap-3">
-                                                <span className="flex items-center justify-center w-8 h-8 rounded-full bg-primary/10 text-primary text-sm font-bold shrink-0">
-                                                    {idx + 1}
-                                                </span>
-                                                <div className="space-y-3 flex-1">
-
-                                                    {/* Question Header & Type Badge */}
-                                                    <div className="flex items-center justify-between">
-                                                        <Badge variant="outline" className="capitalize text-xs">
-                                                            {q.type.replace('_', ' ')}
-                                                        </Badge>
-                                                        {q.type === 'listening' && (
-                                                            <Button
-                                                                size="sm"
-                                                                variant="ghost"
-                                                                onClick={() => {
-                                                                    const utterance = new SpeechSynthesisUtterance(q.audioScript || q.question);
-                                                                    utterance.rate = 0.9;
-                                                                    window.speechSynthesis.speak(utterance);
-                                                                }}
-                                                                className="h-8 px-2 gap-1.5 text-primary hover:bg-primary/10 hover:text-primary transition-colors"
-                                                            >
-                                                                <Volume2 className="h-3.5 w-3.5" />
-                                                                <span className="text-xs font-medium">Listen</span>
-                                                            </Button>
-                                                        )}
-                                                    </div>
-
-                                                    <label className="font-medium block text-base leading-relaxed">
-                                                        {q.question}
-                                                    </label>
-
-                                                    {/* Render Input Based on Type */}
-                                                    {q.type === 'mcq' ? (
-                                                        <div className="grid gap-2 mt-3">
-                                                            {q.options?.map((option, optIdx) => (
-                                                                <div
-                                                                    key={optIdx}
-                                                                    className={`group flex items-center px-4 py-3 rounded-xl border transition-all duration-200 cursor-pointer ${userAnswers[q.id] === option
-                                                                        ? 'border-primary bg-primary/5 ring-1 ring-primary/10'
-                                                                        : 'border-border/60 hover:border-primary/30 hover:bg-muted/30'
-                                                                        }`}
-                                                                    onClick={() => setUserAnswers(prev => ({ ...prev, [q.id]: option }))}
-                                                                >
-                                                                    <div className={`w-4 h-4 rounded-full border flex items-center justify-center mr-3 transition-colors ${userAnswers[q.id] === option
-                                                                        ? 'border-primary bg-primary text-primary-foreground'
-                                                                        : 'border-muted-foreground/30 group-hover:border-primary/50'
-                                                                        }`}>
-                                                                        {userAnswers[q.id] === option && <div className="w-1.5 h-1.5 rounded-full bg-background" />}
-                                                                    </div>
-                                                                    <span className={`text-sm ${userAnswers[q.id] === option ? 'font-medium text-foreground' : 'text-muted-foreground group-hover:text-foreground'}`}>
-                                                                        {option}
-                                                                    </span>
-                                                                </div>
-                                                            ))}
-                                                        </div>
-                                                    ) : q.type === 'listening' ? (
-                                                        <div className="space-y-2">
-                                                            <p className="text-xs text-muted-foreground italic">Listen to the audio and type your answer/summary below.</p>
-                                                            <textarea
-                                                                value={userAnswers[q.id] || ''}
-                                                                onChange={(e) => setUserAnswers(prev => ({ ...prev, [q.id]: e.target.value }))}
-                                                                className="w-full min-h-[100px] p-4 bg-background border rounded-lg resize-y focus:ring-2 ring-primary/20"
-                                                                placeholder="Type what you heard or answer the question..."
-                                                            />
-                                                        </div>
-                                                    ) : q.type === 'code' ? (
-                                                        <textarea
-                                                            value={userAnswers[q.id] || ''}
-                                                            onChange={(e) => setUserAnswers(prev => ({ ...prev, [q.id]: e.target.value }))}
-                                                            className="w-full min-h-[150px] font-mono text-sm p-4 bg-background border rounded-lg resize-y focus:ring-2 ring-primary/20"
-                                                            placeholder="// Write your code here..."
-                                                        />
-                                                    ) : (
-                                                        <textarea
-                                                            value={userAnswers[q.id] || ''}
-                                                            onChange={(e) => setUserAnswers(prev => ({ ...prev, [q.id]: e.target.value }))}
-                                                            className="w-full min-h-[100px] p-4 bg-background border rounded-lg resize-y focus:ring-2 ring-primary/20 placeholder:text-muted-foreground/50"
-                                                            placeholder="Type your answer explanation..."
-                                                        />
-                                                    )}
-                                                </div>
-                                            </div>
-                                        </div>
-                                    ))}
-
-                                    <div className="pt-4 border-t sticky bottom-0 bg-card/95 backdrop-blur-sm pb-4">
                                         <Button
-                                            size="lg"
-                                            className="w-full h-11 text-base font-medium shadow-sm hover:shadow-md transition-all active:scale-[0.99]"
-                                            onClick={handleSubmitQuiz}
-                                            disabled={isSubmittingQuiz || Object.keys(userAnswers).length < quizQuestions.length}
+                                            onClick={() => {
+                                                const searchQuery = encodeURIComponent(`${currentTopic.title} tutorial`);
+                                                window.open(`https://www.youtube.com/results?search_query=${searchQuery}`, '_blank');
+                                            }}
                                         >
-                                            {isSubmittingQuiz ? (
-                                                <>
-                                                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                                                    Evaluating...
-                                                </>
-                                            ) : (
-                                                `Submit Answers (${Object.keys(userAnswers).length}/${quizQuestions.length})`
-                                            )}
+                                            Find on YouTube
                                         </Button>
                                     </div>
+                                ) : (
+                                    <div className="w-full h-full flex flex-col items-center">
+                                        <div className="w-full aspect-video rounded-xl overflow-hidden shadow-2xl">
+                                            <iframe
+                                                width="100%"
+                                                height="100%"
+                                                src={`https://www.youtube.com/embed/${videoId}`}
+                                                title="YouTube video player"
+                                                frameBorder="0"
+                                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                                allowFullScreen
+                                            />
+                                        </div>
+                                        {videoNotes && (
+                                            <div className="w-full mt-4 p-4 bg-muted/50 rounded-xl overflow-y-auto max-h-[300px]">
+                                                <h4 className="font-semibold mb-2 flex items-center gap-2">
+                                                    <Sparkles className="h-4 w-4 text-primary" />
+                                                    AI-Generated Video Notes
+                                                </h4>
+                                                <div className="prose prose-sm prose-invert">
+                                                    <ReactMarkdown>{videoNotes}</ReactMarkdown>
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
+                                )
+                            ) : (
+                                <div className="text-center text-muted-foreground p-4">
+                                    <Video className="h-16 w-16 mx-auto mb-4 opacity-20" />
+                                    <p>Load a video to start learning</p>
                                 </div>
                             )}
                         </div>
@@ -1168,72 +959,364 @@ ${highlightsList}
 
                 {/* AI Tutor Panel */}
                 {showTutor && (
-                    <div className={`tutor-panel ${showAllPanels ? 'border-l' : 'flex-1'} bg-card flex flex-col shrink-0`} style={showAllPanels ? { width: `${tutorPanelWidth}px` } : {}}>
-                        <div className="flex items-center justify-between px-4 py-3 border-b bg-muted/50">
-                            <div className="flex items-center gap-2">
-                                <MessageSquare className="h-5 w-5 text-primary" />
-                                <h3 className="font-semibold">AI Tutor</h3>
-                            </div>
-                            <div className="flex items-center gap-1">
-                                {showAllPanels && (
-                                    <>
-                                        <Button
-                                            variant="ghost"
-                                            size="sm"
-                                            className="h-7 w-7 p-0"
-                                            onClick={() => setTutorPanelWidth(Math.max(300, tutorPanelWidth - 50))}
-                                            title="Decrease width"
-                                        >
-                                            <ChevronLeft className="h-4 w-4" />
-                                        </Button>
-                                        <Button
-                                            variant="ghost"
-                                            size="sm"
-                                            className="h-7 w-7 p-0"
-                                            onClick={() => setTutorPanelWidth(Math.min(600, tutorPanelWidth + 50))}
-                                            title="Increase width"
-                                        >
-                                            <ChevronRight className="h-4 w-4" />
-                                        </Button>
-                                    </>
-                                )}
-                                <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={() => {
-                                        setShowTutor(false);
-                                        if (showAllPanels) {
-                                            setShowNotes(true);
-                                            setShowVideo(true);
-                                            setShowAllPanels(false);
-                                        } else {
-                                            setShowNotes(true);
-                                            setShowVideo(false);
-                                            setShowAllPanels(false);
-                                        }
-                                    }}
-                                    title="Close AI Tutor"
-                                >
-                                    ✕
-                                </Button>
-                            </div>
+                    <div
+                        className={cn(
+                            "flex flex-col shrink-0 border-l bg-card",
+                            isMobile ? 'w-full absolute inset-0 z-0' : (showAllPanels ? '' : 'flex-1')
+                        )}
+                        style={(showAllPanels && !isMobile) ? { width: `${tutorPanelWidth}px` } : {}}
+                    >
+                        <div className="flex items-center justify-between px-4 py-3 border-b bg-card">
+                            <h3 className="font-semibold flex items-center gap-2">
+                                <MessageSquare className="h-4 w-4 text-purple-500" />
+                                AI Tutor
+                            </h3>
+                            {showAllPanels && !isMobile && (
+                                <div className="flex items-center gap-1">
+                                    <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        className="h-7 w-7 p-0"
+                                        onClick={() => setTutorPanelWidth(Math.max(300, tutorPanelWidth - 50))}
+                                    >
+                                        <ChevronLeft className="h-4 w-4" />
+                                    </Button>
+                                    <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        className="h-7 w-7 p-0"
+                                        onClick={() => setTutorPanelWidth(Math.min(600, tutorPanelWidth + 50))}
+                                    >
+                                        <ChevronRight className="h-4 w-4" />
+                                    </Button>
+                                    <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        className="h-7 w-7 p-0"
+                                        onClick={() => setShowTutor(false)}
+                                    >
+                                        ✕
+                                    </Button>
+                                </div>
+                            )}
                         </div>
                         <div className="flex-1 overflow-hidden">
                             <DoubtSolver
-                                topicTitle={currentTopic.title}
-                                contextContent={content}
+                                topicId={topicId}
+                                subTopicId={subTopicId}
+                                contextContent={content} // Pass full markdown content as context
+                                topicTitle={currentTopic?.title || "Topic"}
+                                personalNotes={personalNotes}
+                                codeContext={focusedCode}
                             />
+                        </div>
+                    </div>
+                )}
+
+                {/* Personal Notes Panel */}
+                {showPersonalNotes && (
+                    <div
+                        className={cn(
+                            "flex flex-col shrink-0 border-l bg-card",
+                            isMobile ? 'w-full absolute inset-0 z-0' : 'flex-1'
+                        )}
+                        style={(showAllPanels && !isMobile) ? { width: `${personalNotesPanelWidth}px` } : {}}
+                    >
+                        <div className="flex items-center justify-between px-4 py-3 border-b bg-card">
+                            <h3 className="font-semibold flex items-center gap-2">
+                                <Edit3 className="h-4 w-4 text-orange-500" />
+                                Personal Notes
+                            </h3>
+                            {showAllPanels && !isMobile && (
+                                <div className="flex items-center gap-1">
+                                    <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        className="h-7 w-7 p-0"
+                                        onClick={() => setPersonalNotesPanelWidth(Math.max(250, personalNotesPanelWidth - 50))}
+                                    >
+                                        <ChevronLeft className="h-4 w-4" />
+                                    </Button>
+                                    <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        className="h-7 w-7 p-0"
+                                        onClick={() => setPersonalNotesPanelWidth(Math.min(600, personalNotesPanelWidth + 50))}
+                                    >
+                                        <ChevronRight className="h-4 w-4" />
+                                    </Button>
+                                    <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        className="h-7 w-7 p-0"
+                                        onClick={() => setShowPersonalNotes(false)}
+                                    >
+                                        ✕
+                                    </Button>
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Formatting Toolbar */}
+                        <div className="flex items-center gap-1 p-2 border-b bg-muted/30 overflow-x-auto">
+                            <Button variant="ghost" size="sm" onClick={() => insertMarkdown('**', 'bold')} title="Bold">
+                                <Bold className="h-4 w-4" />
+                            </Button>
+                            <Button variant="ghost" size="sm" onClick={() => insertMarkdown('*', 'italic')} title="Italic">
+                                <Italic className="h-4 w-4" />
+                            </Button>
+                            <Button variant="ghost" size="sm" onClick={() => insertMarkdown('\n- ', 'item')} title="List">
+                                <List className="h-4 w-4" />
+                            </Button>
+                            <div className="w-px h-4 bg-border mx-1" />
+                            <Button variant="ghost" size="sm" onClick={() => setShowHighlights(!showHighlights)} className={showHighlights ? "bg-accent" : ""}>
+                                <Star className={cn("h-4 w-4 mr-2", showHighlights ? "fill-yellow-400 text-yellow-400" : "")} />
+                                Highlights
+                            </Button>
+                        </div>
+
+                        <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
+                            {/* Text Area */}
+                            <div className="flex-1 relative">
+                                <textarea
+                                    ref={personalNotesRef}
+                                    className="w-full h-full p-4 resize-none bg-transparent focus:outline-none font-mono text-sm leading-relaxed"
+                                    placeholder="Type your notes here... (Markdown supported)"
+                                    value={personalNotes}
+                                    onChange={(e) => setPersonalNotes(e.target.value)}
+                                />
+                            </div>
+
+                            {/* Highlights Sidebar */}
+                            {showHighlights && (
+                                <div className="w-full md:w-64 border-t md:border-t-0 md:border-l bg-muted/10 flex flex-col">
+                                    <div className="p-3 border-b text-xs font-semibold uppercase text-muted-foreground">
+                                        Saved Highlights
+                                    </div>
+                                    <div className="flex-1 overflow-y-auto p-2 space-y-2">
+                                        {highlights.length === 0 ? (
+                                            <div className="text-center text-xs text-muted-foreground p-4">
+                                                Select text in AI Notes and click "Highlight" to save here.
+                                            </div>
+                                        ) : (
+                                            highlights.map(h => (
+                                                <div key={h.id} className="group relative p-3 rounded-lg bg-card border hover:shadow-sm transition-all text-sm">
+                                                    <div className="font-medium text-foreground/90 mb-1 line-clamp-3">"{h.text}"</div>
+                                                    {h.context && (
+                                                        <div className="text-xs text-muted-foreground line-clamp-2 italic border-l-2 pl-2 my-1">
+                                                            ...{h.context}...
+                                                        </div>
+                                                    )}
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        className="absolute top-1 right-1 h-6 w-6 p-0 opacity-0 group-hover:opacity-100 transition-opacity text-destructive hover:bg-destructive/10"
+                                                        onClick={() => handleDeleteHighlight(h.id)}
+                                                    >
+                                                        ✕
+                                                    </Button>
+                                                </div>
+                                            ))
+                                        )}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                )}
+
+                {/* Quiz Panel */}
+                {showQuiz && (
+                    <div className={cn(
+                        "flex flex-col shrink-0 border-l bg-card",
+                        isMobile ? 'w-full absolute inset-0 z-0' : 'flex-1'
+                    )}>
+                        <div className="flex items-center justify-between px-4 py-3 border-b bg-card">
+                            <h3 className="font-semibold flex items-center gap-2">
+                                <BrainCircuit className="h-4 w-4 text-pink-500" />
+                                Knowledge Check
+                            </h3>
+                            {!isMobile && (
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => setShowQuiz(false)}
+                                >
+                                    ✕
+                                </Button>
+                            )}
+                        </div>
+                        <div className="flex-1 overflow-y-auto p-4 md:p-8 bg-muted/5">
+                            {isQuizLoading ? (
+                                <div className="flex flex-col items-center justify-center h-full gap-4">
+                                    <Loader2 className="h-12 w-12 animate-spin text-primary" />
+                                    <p>Generating your quiz...</p>
+                                </div>
+                            ) : quizQuestions.length > 0 ? (
+                                <div className="max-w-3xl mx-auto space-y-8">
+                                    {/* Quiz content same as before ... */}
+                                    {quizQuestions.map((q, idx) => (
+                                        <div key={idx} className="bg-card border rounded-xl p-6 shadow-sm">
+                                            <h4 className="font-medium text-lg mb-4 flex gap-3">
+                                                <span className="text-muted-foreground font-mono">0{idx + 1}</span>
+                                                {q.question}
+                                            </h4>
+                                            <div className="grid gap-3">
+                                                {q.options?.map((opt, oIdx) => (
+                                                    <label
+                                                        key={oIdx}
+                                                        className={cn(
+                                                            "flex items-center gap-3 p-4 rounded-lg border cursor-pointer transition-all hover:bg-accent",
+                                                            userAnswers[idx] === opt ? "border-primary bg-primary/5 ring-1 ring-primary" : "border-transparent bg-muted/30"
+                                                        )}
+                                                    >
+                                                        <input
+                                                            type="radio"
+                                                            name={`q-${idx}`}
+                                                            className="w-4 h-4 text-primary"
+                                                            checked={userAnswers[idx] === opt}
+                                                            onChange={() => setUserAnswers(prev => ({ ...prev, [idx]: opt }))}
+                                                            disabled={!!quizResult}
+                                                        />
+                                                        <span className="text-sm">{opt}</span>
+                                                    </label>
+                                                ))}
+                                            </div>
+                                            {/* Results Feedback */}
+
+                                        </div>
+                                    ))}
+
+                                    <div className="flex justify-end pt-4 pb-12">
+                                        {!quizResult ? (
+                                            <Button
+                                                size="lg"
+                                                onClick={handleSubmitQuiz}
+                                                disabled={isSubmittingQuiz || Object.keys(userAnswers).length !== quizQuestions.length}
+                                            >
+                                                {isSubmittingQuiz && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                                                Submit Answers
+                                            </Button>
+                                        ) : (
+                                            <div className="w-full bg-card border rounded-xl p-6 text-center">
+                                                <div className="text-4xl font-bold mb-2 text-primary">{quizResult.score}%</div>
+                                                <p className="text-muted-foreground mb-4">Quiz Completed</p>
+                                                <div className="flex justify-center gap-4">
+                                                    <Button variant="outline" onClick={() => {
+                                                        setUserAnswers({});
+                                                        setQuizResult(null);
+                                                    }}>
+                                                        Retake Quiz
+                                                    </Button>
+                                                    <Button onClick={() => {
+                                                        markSubTopicCompleted(categoryId!, topicId!, subTopicId!);
+                                                        navigate(`/category/${categoryId}`);
+                                                    }}>
+                                                        Finish Lesson
+                                                    </Button>
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                            ) : (
+                                <div className="text-center p-8">
+                                    <p>No questions generated.</p>
+                                </div>
+                            )}
                         </div>
                     </div>
                 )}
             </div>
 
-            {/* Floating Voice Button */}
-            <FloatingVoiceButton
-                topicTitle={currentTopic.title}
-                contextContent={content}
-                defaultMinimized={true}
-            />
+            {/* Mobile Bottom Navigation */}
+            <div className="md:hidden h-16 bg-card border-t shrink-0 flex items-center justify-around px-2 z-20 pb-safe">
+                <button
+                    onClick={() => switchPanel('notes')}
+                    className={cn(
+                        "flex flex-col items-center gap-1 p-2 rounded-lg transition-colors",
+                        showNotes ? "text-primary bg-primary/10" : "text-muted-foreground hover:bg-muted"
+                    )}
+                >
+                    <BookOpen className="h-5 w-5" />
+                    <span className="text-[10px] font-medium">Notes</span>
+                </button>
+                <button
+                    onClick={() => switchPanel('video')}
+                    className={cn(
+                        "flex flex-col items-center gap-1 p-2 rounded-lg transition-colors",
+                        showVideo ? "text-primary bg-primary/10" : "text-muted-foreground hover:bg-muted"
+                    )}
+                >
+                    <Video className="h-5 w-5" />
+                    <span className="text-[10px] font-medium">Video</span>
+                </button>
+                <button
+                    onClick={() => switchPanel('tutor')}
+                    className={cn(
+                        "flex flex-col items-center gap-1 p-2 rounded-lg transition-colors",
+                        showTutor ? "text-primary bg-primary/10" : "text-muted-foreground hover:bg-muted"
+                    )}
+                >
+                    <MessageSquare className="h-5 w-5" />
+                    <span className="text-[10px] font-medium">Tutor</span>
+                </button>
+                <button
+                    onClick={() => {
+                        if (quizQuestions.length === 0 && currentTopic && currentSubTopic) {
+                            handleLoadQuiz(currentTopic, currentSubTopic);
+                        }
+                        switchPanel('quiz');
+                    }}
+                    className={cn(
+                        "flex flex-col items-center gap-1 p-2 rounded-lg transition-colors",
+                        showQuiz ? "text-primary bg-primary/10" : "text-muted-foreground hover:bg-muted"
+                    )}
+                >
+                    <BrainCircuit className="h-5 w-5" />
+                    <span className="text-[10px] font-medium">Quiz</span>
+                </button>
+                <button
+                    onClick={() => switchPanel('personal')}
+                    className={cn(
+                        "flex flex-col items-center gap-1 p-2 rounded-lg transition-colors",
+                        showPersonalNotes ? "text-primary bg-primary/10" : "text-muted-foreground hover:bg-muted"
+                    )}
+                >
+                    <Edit3 className="h-5 w-5" />
+                    <span className="text-[10px] font-medium">My Notes</span>
+                </button>
+            </div>
+
+
+            {/* Dialogs */}
+            <Dialog open={showTimeLogDialog} onOpenChange={setShowTimeLogDialog}>
+                {/* ... existing dialog ... */}
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>Session Complete!</DialogTitle>
+                        <DialogDescription>
+                            Confirm the time you spent learning this topic.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="grid gap-4 py-4">
+                        <div className="grid grid-cols-4 items-center gap-4">
+                            <Label htmlFor="time" className="text-right">Time (min)</Label>
+                            <Input
+                                id="time"
+                                value={manualTimeInput}
+                                onChange={(e) => setManualTimeInput(e.target.value)}
+                                className="col-span-3"
+                                type="number"
+                            />
+                        </div>
+                    </div>
+                    <DialogFooter>
+                        <Button onClick={handleManualLogOnly}>Save & Exit</Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
         </div>
     );
 }

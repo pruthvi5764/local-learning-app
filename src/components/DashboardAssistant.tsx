@@ -1,11 +1,11 @@
 import { useState, useEffect, useRef } from "react";
-import { Mic, MicOff, Send, Sparkles, X, Trash2, Code } from "lucide-react";
+import { Mic, MicOff, Send, X, Trash2, Code, GraduationCap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useAppStore, EDUCATIONAL_LAYOUT, HACKER_LAYOUT, MINIMALIST_LAYOUT, DEFAULT_LAYOUT } from "@/store/useAppStore";
 import { voiceService } from "@/lib/voice-service";
-import { generateRoadmap, resolveDoubt } from "@/lib/ai-service";
+import { generateRoadmap, resolveDoubt, generateTopicBriefing } from "@/lib/ai-service";
 import { useNavigate } from "react-router-dom";
 
 type MessageRole = "user" | "ai" | "system";
@@ -18,8 +18,10 @@ interface Message {
     actions?: Array<{ label: string; action: () => void }>;
 }
 
+type ConversationState = 'idle' | 'briefing' | 'assessing_level' | 'assessing_goal' | 'assessing_time' | 'generating';
+
 export function DashboardAssistant() {
-    const { setLayoutConfig, setTheme, addCategory } = useAppStore();
+    const { setLayoutConfig, setTheme, addCategory, userProgress, activeCategory } = useAppStore();
     const navigate = useNavigate();
 
     // UI State
@@ -29,8 +31,14 @@ export function DashboardAssistant() {
     const [inputText, setInputText] = useState("");
     const [messages, setMessages] = useState<Message[]>([]);
 
-    // Conversation State
-    const [pendingRoadmapTopic, setPendingRoadmapTopic] = useState<string | null>(null);
+    // Conversation State Machine
+    const [convState, setConvState] = useState<ConversationState>('idle');
+    const [pendingTopic, setPendingTopic] = useState<string | null>(null);
+    const [userPreferences, setUserPreferences] = useState({
+        level: 'beginner',
+        goal: '',
+        timeCommitment: ''
+    });
 
     const scrollRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLInputElement>(null);
@@ -38,27 +46,26 @@ export function DashboardAssistant() {
     // Initial Greeting
     useEffect(() => {
         if (messages.length === 0) {
-            addMessage("ai", "Hello! I'm your Global AI Assistant. I can help you create learning roadmaps, customize your dashboard, or answer tech questions. What's on your mind?");
+            addMessage("ai", "Hello! I'm Vortex, your personal AI tutor. I can help you build custom learning paths, answer questions, or manage your dashboard. Just say 'Vortex' or type to start.");
         }
     }, []);
 
-    // Scroll to bottom on new message
+    // Scroll to bottom
     useEffect(() => {
         if (scrollRef.current) {
             scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
         }
     }, [messages, isOpen]);
 
-    // Voice Lifecycle Management - Manual Start Only now
+    // Voice Cleanup
     useEffect(() => {
-        // cleaned up auto-start
         return () => {
             voiceService.disableContinuousListening();
             voiceService.stopListening();
         };
     }, []);
 
-    // Voice Callbacks & Logic (Fresh State)
+    // Voice Callbacks & Wake Word
     useEffect(() => {
         voiceService.setCallbacks({
             onTranscript: (transcript, isFinal) => {
@@ -66,13 +73,17 @@ export function DashboardAssistant() {
                     const lower = transcript.toLowerCase();
                     if (lower.includes("vortex")) {
                         // Wake Word Detected
-                        setIsOpen(true);
+                        if (!isOpen) setIsOpen(true);
+
                         const command = transcript.replace(/vortex/gi, "").trim();
                         if (command) {
                             handleUserSubmit(command);
                         } else {
-                            voiceService.speak("I'm listening");
+                            voiceService.speak("I'm listening.");
                         }
+                    } else if (isOpen && isListening) {
+                        // If already listening and open, take the input
+                        handleUserSubmit(transcript);
                     }
                 }
             },
@@ -80,7 +91,7 @@ export function DashboardAssistant() {
                 setIsListening(state === 'listening');
             }
         });
-    }, [pendingRoadmapTopic, isOpen]); // Update callbacks when relevant state changes
+    }, [isOpen, isListening, convState]); // Critical: re-bind if state changes relevant to logic
 
     const addMessage = (role: MessageRole, content: string, actions?: Message['actions']) => {
         const newMessage: Message = {
@@ -99,57 +110,123 @@ export function DashboardAssistant() {
     const handleUserSubmit = async (text: string) => {
         if (!text.trim()) return;
 
+        // Stop listening after submission to prevent echo/loops, unless we want continuous mode
+        // For now, let's keep it manual trigger or wake-word based for safety
+        // voiceService.stopListening(); 
+
         setInputText("");
         addMessage("user", text);
         setIsThinking(true);
 
-        // Process Command
         try {
-            await processCommand(text);
+            // ROUTE BASED ON STATE
+            if (convState === 'idle') {
+                await processIdleCommand(text);
+            } else {
+                await processFlowStep(text);
+            }
         } catch (error) {
             console.error(error);
-            addMessage("ai", "I encountered an error processing that. Could you try again?");
+            addMessage("ai", "I encountered a glitch in the matrix. Could you repeat that?");
         } finally {
             setIsThinking(false);
         }
     };
 
-    // Core Intelligence Interaction
-    const processCommand = async (input: string) => {
+    // --- STATE MACHINE HANDLERS ---
+
+    const processIdleCommand = async (input: string) => {
         const lower = input.toLowerCase();
 
-        // 1. Interactive Roadmap Generation Flow
-        if (pendingRoadmapTopic) {
-            await finalizeRoadmapGeneration(pendingRoadmapTopic, lower);
-            return;
-        }
+        // 1. Check for Roadmap Creation
+        if (lower.match(/(?:create|generate|make|new|learn) (?:roadmap|learning path|course|coding)/i) ||
+            lower.startsWith("i want to learn")) {
 
-        // 2. Command: Create Roadmap
-        if (lower.match(/(?:create|generate|make|new) (?:roadmap|learning path|course)/i)) {
-            const topicMatch = lower.match(/(?:for|about|on) (.+)/i);
-            const topic = topicMatch ? topicMatch[1].replace(/[.,?!]/g, "").trim() : null;
+            const topicMatch = lower.match(/(?:for|about|on|learn) (.+)/i);
+            const topic = topicMatch ? topicMatch[1].replace(/[.,?!]/g, "").trim() : lower.replace("i want to learn", "").trim();
 
-            if (topic) {
-                // Topic found, ask for level
-                setPendingRoadmapTopic(topic);
-                addMessage("ai", `A roadmap for ${topic}! Great choice.`, [
-                    { label: "Beginner", action: () => handleUserSubmit("Beginner") },
-                    { label: "Intermediate", action: () => handleUserSubmit("Intermediate") },
-                    { label: "Advanced", action: () => handleUserSubmit("Advanced") }
-                ]);
-                addMessage("ai", "What difficulty level should I target? (Beginner, Intermediate, or Advanced?)");
+            if (topic && topic.length > 2) {
+                setPendingTopic(topic);
+
+                // BRIEFING PHASE
+                const briefing = await generateTopicBriefing(topic);
+                addMessage("ai", briefing);
+
+                // Transition to Needs Assessment
+                setTimeout(() => {
+                    setConvState('assessing_level');
+                    addMessage("ai", `To build the perfect roadmap for ${topic}, I need to know: What is your current experience level with this?`, [
+                        { label: "Beginner", action: () => handleUserSubmit("Beginner") },
+                        { label: "Intermediate", action: () => handleUserSubmit("Intermediate") },
+                        { label: "Advanced", action: () => handleUserSubmit("Advanced") }
+                    ]);
+                }, 1000); // Small delay for natural flow
             } else {
-                addMessage("ai", "I can certainly help with that. What topic do you want to learn?");
+                addMessage("ai", "I'd love to help you create a roadmap. What specific topic do you want to learn?");
             }
             return;
         }
 
-        // 3. Command: Dashboard Customization
+        // 2. Dashboard Commands
         if (checkLayoutCommands(lower)) return;
 
-        // 4. Default: General Q&A / Doubt Solving
-        const aiResponse = await resolveDoubt("General Programming", "User is asking a general question in the dashboard", input);
+        // 3. General Q&A / Doubt Solving
+        const context = `User Level: ${userProgress.level}, XP: ${userProgress.xp}. Currently viewing: ${activeCategory || 'Dashboard'}.`;
+        const aiResponse = await resolveDoubt("General Assistant", context, input);
         addMessage("ai", aiResponse);
+    };
+
+    const processFlowStep = async (input: string) => {
+        const lower = input.toLowerCase();
+
+        switch (convState) {
+            case 'assessing_level':
+                let level: any = 'beginner';
+                if (lower.includes('advance') || lower.includes('expert')) level = 'advanced';
+                else if (lower.includes('intermediate') || lower.includes('medium')) level = 'intermediate';
+
+                setUserPreferences(prev => ({ ...prev, level }));
+                setConvState('assessing_goal');
+                addMessage("ai", "Got it. do you have a specific goal in mind? (e.g., 'Build a portfolio website', 'Get a job', 'Just for fun')");
+                break;
+
+            case 'assessing_goal':
+                setUserPreferences(prev => ({ ...prev, goal: input }));
+                setConvState('assessing_time');
+                addMessage("ai", "Understood. Last question: How much time can you dedicate to this per day/week?");
+                break;
+
+            case 'assessing_time':
+                setUserPreferences(prev => ({ ...prev, timeCommitment: input }));
+                setConvState('generating');
+
+                // TRIGGER GENERATION
+                if (pendingTopic) {
+                    addMessage("ai", `Excellent. I'm generating a custom ${userPreferences.level} roadmap for "${pendingTopic}" focused on "${userPreferences.goal}". Give me a moment...`);
+
+                    try {
+                        const newCategory = await generateRoadmap(pendingTopic, userPreferences.level as any, {
+                            goal: userPreferences.goal,
+                            timeCommitment: input
+                        });
+                        addCategory(newCategory);
+                        addMessage("ai", `Your roadmap is ready! I've added "${pendingTopic}" to your dashboard.`, [
+                            { label: `Open ${pendingTopic}`, action: () => navigate(`/category/${newCategory.id}`) }
+                        ]);
+                    } catch (e) {
+                        addMessage("ai", "I apologize, but I failed to generate the roadmap structure. Please try again.");
+                    } finally {
+                        setConvState('idle');
+                        setPendingTopic(null);
+                    }
+                }
+                break;
+
+            default:
+                setConvState('idle');
+                addMessage("ai", "I think I got lost. Let's start over.");
+                break;
+        }
     };
 
     const checkLayoutCommands = (lower: string): boolean => {
@@ -177,36 +254,7 @@ export function DashboardAssistant() {
             addMessage("ai", "Restoring default dashboard layout.");
             return true;
         }
-        if (lower.includes("dark mode")) {
-            setTheme('dark');
-            addMessage("ai", "Switching to dark mode. Easy on the eyes.");
-            return true;
-        }
-        if (lower.includes("light mode")) {
-            setTheme('light');
-            addMessage("ai", "Switching to light mode. Bright and clear.");
-            return true;
-        }
         return false;
-    };
-
-    const finalizeRoadmapGeneration = async (topic: string, levelInput: string) => {
-        let level: 'beginner' | 'intermediate' | 'advanced' = 'beginner';
-        if (levelInput.includes("advanced")) level = "advanced";
-        else if (levelInput.includes("intermediate")) level = "intermediate";
-
-        addMessage("ai", `Understood. Generating a detailed ${level} roadmap for ${topic}. This might take a moment...`);
-        setPendingRoadmapTopic(null); // Clear pending state
-
-        try {
-            const newCategory = await generateRoadmap(topic, level);
-            addCategory(newCategory);
-            addMessage("ai", `Done! I've added the "${topic}" roadmap to your dashboard.`, [
-                { label: `View ${topic}`, action: () => navigate(`/category/${newCategory.id}`) }
-            ]);
-        } catch (e) {
-            addMessage("ai", "I had trouble generating that roadmap. Please try again.");
-        }
     };
 
     const toggleListening = () => {
@@ -219,7 +267,8 @@ export function DashboardAssistant() {
 
     const handleClear = () => {
         setMessages([]);
-        addMessage("ai", "Chat history cleared. How can I help?");
+        setConvState('idle');
+        addMessage("ai", "Memory wiped. Ready for new instructions.");
     };
 
     return (
@@ -229,7 +278,7 @@ export function DashboardAssistant() {
                 : "bottom-8 right-8 translate-x-0 translate-y-0 scale-90 hover:scale-100"
             }`}
         >
-            {/* BLACK HOLE CORE ANIMATION */}
+            {/* BLACK HOLE CORE ANIMATION - REUSED */}
             <div className={`relative group ${isOpen ? 'w-[500px] h-[650px]' : 'w-20 h-20'}`}>
 
                 {/* Radiation / Event Horizon Effect */}
@@ -260,12 +309,7 @@ export function DashboardAssistant() {
                             {/* Singularity */}
                             <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,_var(--tw-gradient-stops))] from-black via-black to-indigo-950/20" />
                             <div className="absolute inset-[10%] rounded-full bg-black border border-white/5" />
-
-                            {/* Photon Ring */}
                             <div className="absolute inset-0 rounded-full border-t border-indigo-500/50 rotate-45 animate-spin-slow" />
-                            <div className="absolute inset-2 rounded-full border-b border-fuchsia-500/50 -rotate-45 animate-reverse-spin" />
-
-                            {/* Inner Core */}
                             <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-4 h-4 bg-white rounded-full shadow-[0_0_20px_blue] animate-pulse" />
                         </Button>
                     ) : (
@@ -274,7 +318,6 @@ export function DashboardAssistant() {
                             {/* Header */}
                             <div className="p-5 border-b border-white/5 flex items-center justify-between bg-white/5">
                                 <div className="flex items-center gap-4">
-                                    {/* Mini Black Hole Logo */}
                                     <div className="relative w-10 h-10 flex items-center justify-center">
                                         <div className="absolute inset-0 bg-indigo-500/20 blur-lg rounded-full animate-pulse" />
                                         <div className="w-8 h-8 bg-black rounded-full border border-indigo-500/30 relative flex items-center justify-center">
@@ -286,7 +329,7 @@ export function DashboardAssistant() {
                                             VORTEX AI
                                         </h3>
                                         <span className="text-[10px] text-indigo-300/60 font-mono tracking-widest uppercase">
-                                            {isThinking ? "ANALYZING..." : "SYSTEM ONLINE"}
+                                            {isThinking ? "ANALYZING..." : convState === 'idle' ? "SYSTEM ONLINE" : "TEACHER MODE ACTIVE"}
                                         </span>
                                     </div>
                                 </div>
@@ -297,6 +340,7 @@ export function DashboardAssistant() {
                                     <Button variant="ghost" size="icon" onClick={() => setIsOpen(false)} className="text-white/40 hover:text-white hover:bg-white/10 rounded-full w-8 h-8">
                                         <X className="h-4 w-4" />
                                     </Button>
+
                                 </div>
                             </div>
 
@@ -304,6 +348,13 @@ export function DashboardAssistant() {
                             <div className="flex-1 overflow-hidden relative">
                                 <ScrollArea ref={scrollRef} className="h-full px-6 py-6 scrollbar-hide">
                                     <div className="space-y-8 pb-4">
+                                        {/* Welcome Tip */}
+                                        {messages.length === 0 && (
+                                            <div className="text-center text-white/30 text-xs py-10">
+                                                Say "Vortex, I want to learn Python" to start a guided plan.
+                                            </div>
+                                        )}
+
                                         {messages.map((msg) => (
                                             <div key={msg.id} className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'} animate-in fade-in slide-in-from-bottom-4 duration-500`}>
                                                 <div className={`
@@ -347,10 +398,10 @@ export function DashboardAssistant() {
                             {/* Input Area */}
                             <div className="p-6 bg-gradient-to-t from-black/80 to-transparent backdrop-blur-sm border-t border-white/5">
                                 <div className="flex gap-2 mb-4 overflow-x-auto pb-2 scrollbar-none mask-gradient-x">
-                                    <button onClick={() => processCommand("Create Roadmap for AI")} className="flex items-center gap-2 px-4 py-2 bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/20 rounded-full text-xs font-medium whitespace-nowrap text-indigo-300 transition-all">
-                                        <Sparkles className="h-3 w-3" /> Gen AI Roadmap
+                                    <button onClick={() => processIdleCommand("I want to learn React")} className="flex items-center gap-2 px-4 py-2 bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/20 rounded-full text-xs font-medium whitespace-nowrap text-indigo-300 transition-all">
+                                        <GraduationCap className="h-3 w-3" /> Learn React
                                     </button>
-                                    <button onClick={() => processCommand("Hacker Mode")} className="flex items-center gap-2 px-4 py-2 bg-green-500/10 hover:bg-green-500/20 border border-green-500/20 rounded-full text-xs font-medium whitespace-nowrap text-green-300 transition-all">
+                                    <button onClick={() => processIdleCommand("Hacker Mode")} className="flex items-center gap-2 px-4 py-2 bg-green-500/10 hover:bg-green-500/20 border border-green-500/20 rounded-full text-xs font-medium whitespace-nowrap text-green-300 transition-all">
                                         <Code className="h-3 w-3" /> Hacker Mode
                                     </button>
                                 </div>

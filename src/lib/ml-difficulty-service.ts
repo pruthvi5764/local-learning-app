@@ -1,6 +1,6 @@
 import type { YouTubeVideo, VideoTranscript } from '@/types';
 import { useAppStore } from '@/store/useAppStore';
-import { GoogleGenerativeAI } from "@google/generative-ai";
+
 
 /**
  * ML-Based Difficulty Detection Service
@@ -24,47 +24,42 @@ export interface DifficultyAnalysis {
  */
 async function generateWithAI(prompt: string): Promise<string> {
     const { aiSettings } = useAppStore.getState();
-    const { provider, apiKey, model, baseUrl } = aiSettings;
+    const { provider, apiKey } = aiSettings;
 
-    if (provider === 'gemini') {
-        const key = apiKey || import.meta.env.VITE_GEMINI_API_KEY;
-        if (!key) throw new Error('No Gemini API key available');
+    if (!apiKey) throw new Error('API key required');
 
-        const genAI = new GoogleGenerativeAI(key);
-        const aiModel = genAI.getGenerativeModel({ model: model || 'gemini-pro' });
-        const result = await aiModel.generateContent(prompt);
-        return result.response.text();
+    let url = '';
+    let payloadModel = '';
+
+    if (provider === 'openai') {
+        url = 'https://api.openai.com/v1/chat/completions';
+        payloadModel = 'gpt-4o-mini';
+    } else if (provider === 'groq') {
+        url = 'https://api.groq.com/openai/v1/chat/completions';
+        payloadModel = 'llama-3.1-70b-versatile';
+    } else {
+        throw new Error('Invalid AI provider');
     }
 
-    if (provider === 'openai' || provider === 'custom') {
-        if (!apiKey) throw new Error('API key required');
+    const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+            model: payloadModel,
+            messages: [{ role: 'user', content: prompt }],
+            temperature: 0.3,
+        }),
+    });
 
-        const url = baseUrl
-            ? `${baseUrl.replace(/\/$/, '')}/chat/completions`
-            : 'https://api.openai.com/v1/chat/completions';
-
-        const response = await fetch(url, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${apiKey}`,
-            },
-            body: JSON.stringify({
-                model: model || 'gpt-4o-mini',
-                messages: [{ role: 'user', content: prompt }],
-                temperature: 0.3,
-            }),
-        });
-
-        if (!response.ok) {
-            throw new Error(`API Error: ${response.status}`);
-        }
-
-        const data = await response.json();
-        return data.choices[0].message.content;
+    if (!response.ok) {
+        throw new Error(`API Error: ${response.status}`);
     }
 
-    throw new Error('Invalid AI provider');
+    const data = await response.json();
+    return data.choices[0].message.content;
 }
 
 /**

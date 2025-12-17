@@ -3,235 +3,315 @@ import { useAppStore } from "@/store/useAppStore";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
-import { CheckCircle, Circle, PlayCircle, Clock, Rocket, Terminal, AlertCircle, BrainCircuit } from "lucide-react";
+import { CheckCircle, PlayCircle, Clock, ArrowLeft, Calendar, List, GraduationCap, Map, Lock, Unlock, Sparkles, Check, Loader2, Grid } from "lucide-react";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
 
 export default function CategoryView() {
     const { categoryId } = useParams();
-    const { categories } = useAppStore();
+    const { categories, markSubTopicCompleted, upgradeCategory } = useAppStore();
+    const [viewMode, setViewMode] = useState<'modules' | 'todolist'>('modules');
+    const [isUpgrading, setIsUpgrading] = useState(false);
 
-    const category = categories.find(c => c.id === categoryId);
+    const category = categories.find((c) => c.id === categoryId);
 
     if (!category) return <div className="p-8 text-center text-muted-foreground">Category not found</div>;
 
-    const getIconForType = (type: string) => {
-        switch (type) {
-            case 'project': return <Rocket className="h-4 w-4 text-purple-500" />;
-            case 'code': return <Terminal className="h-4 w-4 text-blue-500" />;
-            case 'quiz': return <AlertCircle className="h-4 w-4 text-orange-500" />;
-            default: return <Circle className="h-4 w-4 text-muted-foreground" />;
-        }
+    // Calculate generic stats
+    const totalModules = category.topics.length;
+    const completedModules = category.topics.filter(t => t.progress === 100).length;
+    const totalLessons = category.topics.reduce((acc, topic) => acc + topic.subtopics.length, 0);
+    const completedLessons = category.topics.reduce((acc, topic) =>
+        acc + topic.subtopics.filter(s => s.isCompleted).length, 0);
+
+    // Flatten for To-Do List View
+    const allSubTopics = category.topics.flatMap(topic => topic.subtopics.map(sub => ({
+        ...sub,
+        topicTitle: topic.title,
+        topicId: topic.id
+    })));
+
+    const handleToggleTodo = (subTopicId: string, topicId: string) => {
+        markSubTopicCompleted(category.id, topicId, subTopicId);
+    };
+
+    const projectedDate = category.projectedFinishDate
+        ? new Date(category.projectedFinishDate).toLocaleDateString()
+        : new Date(Date.now() + 12096e5).toLocaleDateString();
+
+    const [unlockedTopics, setUnlockedTopics] = useState<Record<string, boolean>>({});
+
+    const handleUnlock = (topicId: string) => {
+        setUnlockedTopics(prev => ({ ...prev, [topicId]: true }));
     };
 
     return (
         <div className="space-y-8 animate-in fade-in duration-500">
             {/* Enhanced Header */}
-            <div className="relative overflow-hidden rounded-xl bg-gradient-to-br from-primary/10 via-primary/5 to-background border border-primary/20 p-8 shadow-lg">
-                <div className="absolute inset-0 bg-grid-white/5 [mask-image:radial-gradient(white,transparent_85%)]"></div>
+            <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-primary/10 via-primary/5 to-background border p-8 shadow-sm">
+                <div className="relative z-10">
+                    <div className="flex flex-col md:flex-row gap-6 md:items-start justify-between">
+                        <div className="space-y-4 max-w-2xl">
+                            <Link
+                                to="/"
+                                className="inline-flex items-center text-sm font-medium text-muted-foreground hover:text-primary transition-colors hover:translate-x-[-2px] duration-200"
+                            >
+                                <ArrowLeft className="mr-2 h-4 w-4" /> Back to Dashboard
+                            </Link>
 
-                <div className="relative flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-                    <div className="flex items-center gap-4">
-                        <div className="h-16 w-16 rounded-2xl bg-primary/10 flex items-center justify-center backdrop-blur-sm shadow-inner border border-primary/10">
-                            <span className="text-3xl font-bold text-primary">
-                                {category.title.charAt(0)}
-                            </span>
+                            <div className="space-y-2">
+                                <div className="flex items-center gap-3">
+                                    <div className="p-2 rounded-xl bg-primary/10 text-primary">
+                                        <GraduationCap className="h-6 w-6" />
+                                    </div>
+                                    <h1 className="text-4xl font-extrabold tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-foreground to-foreground/70">
+                                        {category.title}
+                                    </h1>
+                                </div>
+                                <div className="flex items-center gap-2 text-muted-foreground">
+                                    <Badge variant="secondary" className="bg-background/50 backdrop-blur-sm border-none shadow-sm capitalize">
+                                        {category.level || 'beginner'}
+                                    </Badge>
+                                    <span>•</span>
+                                    <span>{completedModules}/{totalModules} Modules</span>
+                                </div>
+                            </div>
                         </div>
-                        <div>
-                            <h1 className="text-4xl font-bold tracking-tight bg-gradient-to-r from-foreground to-foreground/70 bg-clip-text">
-                                {category.title}
-                            </h1>
-                            <div className="flex items-center gap-3 mt-2 text-muted-foreground text-sm">
-                                <Badge variant="outline" className="font-normal">
-                                    {category.topics.length} Modules
-                                </Badge>
-                                <span>•</span>
-                                <div className="flex items-center gap-1">
-                                    <Clock className="h-3 w-3" />
-                                    <span>~{category.topics.length * 2} weeks</span>
+
+                        {/* Smart Tracker Panel */}
+                        <div className="flex gap-3">
+                            <div className="p-4 rounded-2xl bg-card/50 backdrop-blur-sm border shadow-sm">
+                                <div className="flex items-center gap-2 text-xs text-muted-foreground uppercase tracking-wider font-semibold mb-1">
+                                    <Clock className="h-3 w-3" /> Time Invested
+                                </div>
+                                <div className="text-xl font-bold font-mono">
+                                    {Math.floor((category.totalTimeSpent || 0) / 60)}h {(category.totalTimeSpent || 0) % 60}m
+                                </div>
+                            </div>
+                            <div className="p-4 rounded-2xl bg-card/50 backdrop-blur-sm border shadow-sm hidden sm:block">
+                                <div className="flex items-center gap-2 text-xs text-muted-foreground uppercase tracking-wider font-semibold mb-1">
+                                    <Calendar className="h-3 w-3" /> Target Date
+                                </div>
+                                <div className="text-xl font-bold font-mono">
+                                    {projectedDate}
                                 </div>
                             </div>
                         </div>
                     </div>
 
-                    <div className="w-full md:w-auto flex flex-col items-end gap-2">
-                        <div className="flex items-baseline gap-2">
-                            <span className="text-3xl font-bold text-primary">{category.totalProgress}%</span>
-                            <span className="text-sm text-muted-foreground">Mastery</span>
+                    {/* Motivational Quote */}
+                    {category.motivationalQuote && (
+                        <div className="mt-8 p-4 rounded-xl bg-background/40 border border-primary/10 italic text-sm text-muted-foreground max-w-xl">
+                            <span className="text-primary text-lg font-serif mr-2">"</span>
+                            {category.motivationalQuote}
+                            <span className="text-primary text-lg font-serif ml-2">"</span>
                         </div>
-                        <Progress value={category.totalProgress} className="w-full md:w-48 h-2" />
+                    )}
+
+                    <div className="mt-8 space-y-2">
+                        <div className="flex justify-between text-sm font-medium">
+                            <span className="text-primary">{category.totalProgress}% Mastery</span>
+                            <span className="text-muted-foreground">{completedLessons}/{totalLessons} Lessons</span>
+                        </div>
+                        <Progress value={category.totalProgress} className="h-2 rounded-full" />
                     </div>
+                </div>
+
+                {/* Background Decor */}
+                <div className="absolute top-0 right-0 -mt-20 -mr-20 w-80 h-80 bg-primary/5 rounded-full blur-3xl"></div>
+            </div>
+
+            {/* View Toggle */}
+            <div className="flex items-center justify-between">
+                <h2 className="text-2xl font-bold flex items-center gap-2">
+                    {viewMode === 'modules' ? <Map className="h-5 w-5" /> : <List className="h-5 w-5" />}
+                    {viewMode === 'modules' ? 'Learning Path' : 'To-Do List'}
+                </h2>
+                <div className="flex rounded-lg bg-muted p-1">
+                    <Button
+                        variant={viewMode === 'modules' ? 'default' : 'ghost'}
+                        size="sm"
+                        onClick={() => setViewMode('modules')}
+                        className="gap-2 h-8"
+                    >
+                        <Grid className="h-4 w-4" /> Modules
+                    </Button>
+                    <Button
+                        variant={viewMode === 'todolist' ? 'default' : 'ghost'}
+                        size="sm"
+                        onClick={() => setViewMode('todolist')}
+                        className="gap-2 h-8"
+                    >
+                        <List className="h-4 w-4" /> To-Do List
+                    </Button>
                 </div>
             </div>
 
-            {/* Modules Timeline */}
-            <div className="relative space-y-6 pl-4 md:pl-0">
-                {/* Vertical Line for Timeline Effect */}
-                <div className="absolute left-[27px] top-6 bottom-6 w-0.5 bg-border hidden md:block opacity-50"></div>
+            {/* Modules Timeline View */}
+            {viewMode === 'modules' ? (
+                <div className="relative space-y-6 pl-4 md:pl-0">
+                    {/* Vertical Line for Timeline Effect */}
+                    <div className="absolute left-[27px] top-6 bottom-6 w-0.5 bg-border hidden md:block opacity-50"></div>
 
-                {category.topics.map((topic, index) => {
-                    // Logic for Grand Exam Lock
-                    const isGrandExamModule = topic.title.includes("Grand Final") || topic.subtopics.some(s => s.title.includes("Grand Mastery"));
-                    const previousModules = category.topics.slice(0, index);
-                    const isAllPreviousCompleted = previousModules.every(m => m.progress === 100);
-                    const isGrandExamLocked = isGrandExamModule && !isAllPreviousCompleted;
+                    {category.topics.map((topic, index) => {
+                        const isTechnicallyLocked = index > 0 && category.topics[index - 1].progress < 100 && topic.progress === 0;
+                        const isLocked = isTechnicallyLocked && !unlockedTopics[topic.id];
 
-                    // Logic for Module Mastery Quiz Lock
-                    const quizSubtopic = topic.subtopics.find(s => s.type === 'quiz');
-                    const nonQuizLessons = topic.subtopics.filter(s => s.type !== 'quiz');
-                    const areAllLessonsCompleted = nonQuizLessons.every(l => l.isCompleted);
-                    const isMasteryQuizLocked = quizSubtopic && !areAllLessonsCompleted;
-
-                    return (
-                        <div key={topic.id} className={`relative grid md:grid-cols-[60px_1fr] gap-6 group ${isGrandExamLocked ? 'opacity-60 grayscale' : ''}`}>
-                            {/* Number Badge */}
-                            <div className="hidden md:flex flex-col items-center">
+                        return (
+                            <div key={topic.id} className={`relative md:pl-16 group`}>
+                                {/* Timeline Node */}
                                 <div className={`
-                                w-14 h-14 rounded-full flex items-center justify-center font-bold text-lg border-4 z-10 bg-background transition-colors duration-300
-                                ${topic.progress === 100
-                                        ? 'border-green-500 text-green-500'
-                                        : isGrandExamLocked
-                                            ? 'border-muted text-muted-foreground bg-muted/20'
-                                            : topic.progress > 0
-                                                ? 'border-yellow-500 text-yellow-500'
-                                                : 'border-muted text-muted-foreground'}
-                            `}>
-                                    {isGrandExamLocked ? <AlertCircle className="h-5 w-5" /> : index + 1}
+                                    absolute left-0 top-6 h-14 w-14 rounded-full border-4 hidden md:flex items-center justify-center bg-background z-10 transition-colors
+                                    ${topic.progress === 100 ? 'border-primary text-primary' : isLocked ? 'border-muted text-muted-foreground' : 'border-primary/30 text-primary'}
+                                `}>
+                                    {topic.progress === 100 ? (
+                                        <CheckCircle className="h-6 w-6" />
+                                    ) : isLocked ? (
+                                        <Lock className="h-5 w-5" />
+                                    ) : (
+                                        <span className="font-bold text-lg">{index + 1}</span>
+                                    )}
                                 </div>
-                            </div>
 
-                            <Link
-                                to={isGrandExamLocked ? "#" : `/category/${categoryId}/topic/${topic.id}`}
-                                className={`block ${isGrandExamLocked ? 'cursor-not-allowed pointer-events-none' : ''}`}
-                                onClick={(e) => isGrandExamLocked && e.preventDefault()}
-                            >
-                                <Card className={`
-                                transition-all duration-300 hover:shadow-lg hover:border-primary/40
-                                ${topic.progress === 100 ? 'bg-green-50/50 dark:bg-green-950/10 border-green-200/50' : ''}
-                                ${isGrandExamLocked ? 'bg-muted/10 border-dashed' : ''}
-                            `}>
-                                    <CardHeader className="pb-3">
-                                        <div className="flex items-start justify-between">
+                                <Card className={`transform transition-all duration-300 ${isLocked ? 'opacity-80 grayscale-[0.5]' : 'hover:shadow-lg hover:-translate-y-1'}`}>
+                                    <CardHeader>
+                                        <div className="flex justify-between items-start">
                                             <div>
-                                                <div className="flex items-center gap-2 mb-1">
-                                                    <CardTitle className="text-xl flex items-center gap-2">
-                                                        {topic.title}
-                                                        {isGrandExamLocked && <Badge variant="outline" className="text-xs font-normal bg-muted text-muted-foreground border-muted-foreground/30">Locked 🔒</Badge>}
-                                                    </CardTitle>
-                                                    {topic.estimatedTime && (
-                                                        <Badge variant="secondary" className="text-xs font-normal opacity-70">
-                                                            {topic.estimatedTime}
-                                                        </Badge>
-                                                    )}
-                                                </div>
-                                                <CardDescription className="text-base line-clamp-2">
-                                                    {isGrandExamLocked
-                                                        ? "Complete all previous modules to unlock this final challenge."
-                                                        : (topic.description || "Master the core concepts and build practical skills in this comprehensive module.")}
+                                                <CardTitle className="flex items-center gap-2 text-xl">
+                                                    {topic.title}
+                                                </CardTitle>
+                                                <CardDescription className="mt-1">
+                                                    {topic.description}
                                                 </CardDescription>
                                             </div>
-
-                                            {/* Status Icon */}
-                                            <div className="shrink-0 ml-4">
-                                                {topic.progress === 100 ? (
-                                                    <CheckCircle className="h-6 w-6 text-green-500" />
-                                                ) : topic.progress > 0 ? (
-                                                    <PlayCircle className="h-6 w-6 text-yellow-500" />
-                                                ) : isGrandExamLocked ? (
-                                                    <div className="h-6 w-6 rounded-full border-2 border-muted-foreground/30 flex items-center justify-center">
-                                                        <div className="h-1 w-1 bg-muted-foreground/50 rounded-full" />
-                                                    </div>
-                                                ) : (
-                                                    <Circle className="h-6 w-6 text-muted-foreground/30" />
-                                                )}
-                                            </div>
+                                            {topic.progress === 100 && (
+                                                <Badge className="bg-green-500 hover:bg-green-600">Completed</Badge>
+                                            )}
+                                            {isLocked && (
+                                                <Button
+                                                    size="sm"
+                                                    variant="secondary"
+                                                    className="h-7 text-xs"
+                                                    onClick={() => handleUnlock(topic.id)}
+                                                >
+                                                    <Unlock className="mr-1 h-3 w-3" />
+                                                    Unlock
+                                                </Button>
+                                            )}
                                         </div>
                                     </CardHeader>
-
                                     <CardContent>
-                                        <div className="space-y-2">
-                                            {/* Preview of Lessons (Max 3) */}
-                                            {!isGrandExamLocked && topic.subtopics.slice(0, 3).map(sub => (
+                                        <div className={`space-y-2 transition-all duration-500 ${isLocked ? 'blur-sm select-none pointer-events-none' : ''}`}>
+                                            {topic.subtopics.map((sub) => (
                                                 <Link
                                                     key={sub.id}
                                                     to={`/category/${categoryId}/topic/${topic.id}/lesson/${sub.id}`}
-                                                    className="block group"
+                                                    className="block"
                                                 >
                                                     <div className={`
-                                                    flex items-center gap-3 text-sm p-3 rounded-lg transition-all duration-200 border border-transparent
-                                                    ${sub.isCompleted
-                                                            ? 'bg-green-50/50 text-green-700 dark:bg-green-900/10 dark:text-green-400 font-medium hover:bg-green-100/50 dark:hover:bg-green-900/20'
-                                                            : 'text-muted-foreground hover:bg-muted/80 hover:border-border/50'}
-                                                `}>
-                                                        {sub.isCompleted ? (
-                                                            <CheckCircle className="h-4 w-4 text-green-600 dark:text-green-400 shrink-0" />
-                                                        ) : (
-                                                            getIconForType(sub.type)
-                                                        )}
-                                                        <span className="truncate">
-                                                            {sub.title}
-                                                        </span>
-                                                        {sub.type === 'project' && (
-                                                            <Badge variant="outline" className="ml-auto text-[10px] border-purple-200 text-purple-600 bg-purple-50 dark:bg-purple-900/20">
-                                                                Project
-                                                            </Badge>
-                                                        )}
+                                                        flex items-center gap-4 p-3 rounded-xl border transition-all duration-200
+                                                        ${sub.isCompleted
+                                                            ? 'bg-green-500/5 border-green-500/20 hover:bg-green-500/10'
+                                                            : 'hover:bg-muted/50 hover:border-primary/30'}
+                                                    `}>
+                                                        <div className={`
+                                                            h-8 w-8 rounded-full flex items-center justify-center shrink-0
+                                                            ${sub.isCompleted ? 'bg-green-500 text-white' : 'bg-secondary text-muted-foreground'}
+                                                        `}>
+                                                            {sub.isCompleted ? <Check className="h-4 w-4" /> : <PlayCircle className="h-4 w-4" />}
+                                                        </div>
+
+                                                        <div className="flex-1 min-w-0">
+                                                            <div className={`font-medium truncate ${sub.isCompleted ? 'text-muted-foreground line-through' : ''}`}>
+                                                                {sub.title}
+                                                            </div>
+                                                        </div>
+
+                                                        <div className="flex items-center text-xs text-muted-foreground bg-secondary/50 px-2 py-1 rounded-md whitespace-nowrap">
+                                                            <Clock className="mr-1 h-3 w-3" />
+                                                            {sub.estimatedMinutes}m
+                                                        </div>
                                                     </div>
                                                 </Link>
                                             ))}
-
-                                            {/* Quiz Button Logic */}
-                                            {quizSubtopic && !isGrandExamLocked && (
-                                                <div className="mt-4">
-                                                    {isMasteryQuizLocked ? (
-                                                        <div className="group relative">
-                                                            <div className="flex items-center justify-center gap-2 p-3 rounded-lg font-semibold bg-muted text-muted-foreground border border-muted cursor-not-allowed opacity-70">
-                                                                <AlertCircle className="h-5 w-5" />
-                                                                <span>Mastery Quiz Locked</span>
-                                                            </div>
-                                                            <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-background/90 rounded-lg text-xs font-medium text-center p-2 border shadow-sm">
-                                                                Constraint: Complete all lessons above first
-                                                            </div>
-                                                        </div>
-                                                    ) : (
-                                                        <Link
-                                                            to={`/category/${categoryId}/topic/${topic.id}/lesson/${quizSubtopic.id}`}
-                                                            className="block"
-                                                        >
-                                                            <div className={`
-                                                                flex items-center justify-center gap-2 p-3 rounded-lg font-semibold transition-all shadow-sm
-                                                                ${topic.progress === 100
-                                                                    ? 'bg-green-100 text-green-700 border border-green-200 dark:bg-green-900/30 dark:text-green-400'
-                                                                    : 'bg-primary text-primary-foreground hover:bg-primary/90 shadow-primary/20 hover:shadow-primary/40'}
-                                                            `}>
-                                                                {topic.progress === 100 ? (
-                                                                    <>
-                                                                        <CheckCircle className="h-5 w-5" />
-                                                                        Module Mastered
-                                                                    </>
-                                                                ) : (
-                                                                    <>
-                                                                        <BrainCircuit className="h-5 w-5" />
-                                                                        Take Mastery Quiz
-                                                                    </>
-                                                                )}
-                                                            </div>
-                                                        </Link>
-                                                    )}
-                                                </div>
-                                            )}
-
-                                            {!isGrandExamLocked && topic.subtopics.length > 3 && (
-                                                <div className="text-xs text-muted-foreground pl-9 pt-1">
-                                                    + {topic.subtopics.length - 3} more lessons
-                                                </div>
-                                            )}
                                         </div>
                                     </CardContent>
                                 </Card>
-                            </Link>
+                            </div>
+                        );
+                    })}
+                </div>
+            ) : (
+                <div className="space-y-4">
+                    {allSubTopics.length === 0 ? (
+                        <div className="text-center py-12 text-muted-foreground">
+                            <List className="h-12 w-12 mx-auto mb-4 opacity-20" />
+                            <p className="text-lg font-medium">No tasks found</p>
+                            <p className="text-sm">Start a new module to see tasks here.</p>
                         </div>
-                    );
-                })}
-            </div>
+                    ) : (
+                        allSubTopics.map((sub) => (
+                            <div key={sub.id} className="flex items-center gap-4 p-4 rounded-xl border bg-card/30 hover:bg-card/50 transition-colors">
+                                <Button
+                                    size="icon"
+                                    variant={sub.isCompleted ? "default" : "outline"}
+                                    className={`h-8 w-8 rounded-full ${sub.isCompleted ? 'bg-green-500 hover:bg-green-600 border-green-500' : ''}`}
+                                    onClick={() => handleToggleTodo(sub.id, sub.topicId)}
+                                >
+                                    {sub.isCompleted && <Check className="h-4 w-4 text-white" />}
+                                </Button>
+                                <div className="flex-1 min-w-0">
+                                    <div className={`font-medium ${sub.isCompleted ? 'line-through text-muted-foreground' : ''}`}>
+                                        {sub.title}
+                                    </div>
+                                    <div className="text-xs text-muted-foreground flex gap-2">
+                                        <Badge variant="secondary" className="text-[10px] h-5 px-1.5">{sub.estimatedMinutes} min</Badge>
+                                        <span>•</span>
+                                        <span>{sub.topicTitle}</span>
+                                    </div>
+                                </div>
+                            </div>
+                        ))
+                    )}
+                </div>
+            )}
+
+            {/* --- NEXT LEVEL UNLOCK --- */}
+            {category.level !== 'advanced' && (
+                <div className="mt-12 p-8 rounded-2xl border border-dashed border-primary/30 bg-primary/5 text-center space-y-4 animate-in fade-in zoom-in duration-700">
+                    <div className="mx-auto w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mb-4">
+                        <Sparkles className="h-8 w-8 text-primary animate-pulse" />
+                    </div>
+                    <h3 className="text-2xl font-bold">
+                        {category.level === 'beginner' ? "Ready for Intermediate?" : "Mastery Awaits"}
+                    </h3>
+                    <p className="text-muted-foreground max-w-md mx-auto">
+                        Want to move ahead? You can generate the {category.level === 'beginner' ? 'Intermediate' : 'Advanced'} curriculum now to continue your journey.
+                    </p>
+                    <Button
+                        size="lg"
+                        className="rounded-full px-8 h-12 text-lg font-bold shadow-xl shadow-primary/20 hover:shadow-primary/40 hover:scale-105 transition-all"
+                        onClick={async () => {
+                            setIsUpgrading(true);
+                            await upgradeCategory(category.id);
+                            setIsUpgrading(false);
+                        }}
+                        disabled={isUpgrading}
+                    >
+                        {isUpgrading ? (
+                            <>
+                                <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+                                Generating Curriculum...
+                            </>
+                        ) : (
+                            <>
+                                <Unlock className="mr-2 h-5 w-5" />
+                                Unlock {category.level === 'beginner' ? 'Intermediate' : 'Advanced'} Level
+                            </>
+                        )}
+                    </Button>
+                </div>
+            )}
         </div>
     );
 }

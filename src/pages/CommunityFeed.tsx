@@ -6,10 +6,11 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Heart, MessageCircle, Share2, Send, Sparkles, LayoutGrid, PlayCircle, ThumbsUp, Rocket, Users } from 'lucide-react';
+import { Heart, MessageCircle, Share2, Send, Sparkles, LayoutGrid, PlayCircle, Rocket, Users } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 import type { PostType } from '@/types';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+
 import { ProjectFinder } from '@/components/community/ProjectFinder';
 import { GroupsView } from '@/components/community/GroupsView';
 import { GroupChatView } from "@/components/community/GroupChatView";
@@ -17,7 +18,7 @@ import { ReelsPlayer } from '@/components/community/ReelsPlayer';
 import { generateLearningUpdate } from '@/lib/ai-service';
 import { useCommunityStore } from '@/store/useCommunityStore';
 
-export default function CommunityFeed() {
+export default function CommunityFeed({ defaultTab }: { defaultTab?: "feed" | "squads" | "groups" | "reels" }) {
     const { user } = useAppStore();
     const { posts, addPost, toggleLike, addComment } = useFeedStore();
     const { activeGroupId } = useCommunityStore();
@@ -30,12 +31,17 @@ export default function CommunityFeed() {
     const [isGenerating, setIsGenerating] = useState(false);
 
     // Controlled Tab State
-    const [activeTab, setActiveTab] = useState("feed");
+    const [activeTab, setActiveTab] = useState(defaultTab || "feed");
 
     // Auto-switch to groups tab when a group is selected (e.g. from ProjectFinder)
     useEffect(() => {
         if (activeGroupId) {
-            setActiveTab("groups");
+            // If they were in squads, stay in squads? For now just ensure they are in a view that supports the chat.
+            // But activeTab handles the VIEW. The ChatView overrides the list if activeGroupId is set.
+            // So we just need to be in EITHER squads or groups tab.
+            if (activeTab !== 'squads' && activeTab !== 'groups') {
+                setActiveTab("groups");
+            }
         }
     }, [activeGroupId]);
 
@@ -78,7 +84,7 @@ export default function CommunityFeed() {
 
                 <div className="container max-w-5xl mx-auto relative z-10 text-center space-y-4">
                     <h1 className="text-4xl md:text-6xl font-black tracking-tighter bg-clip-text text-transparent bg-gradient-to-r from-primary via-purple-500 to-pink-600 animate-in fade-in slide-in-from-bottom-4 duration-700">
-                        Global Developer Hub
+                        Global Developer Corner
                     </h1>
                     <p className="text-lg text-muted-foreground max-w-2xl mx-auto animate-in fade-in slide-in-from-bottom-5 duration-700 delay-100">
                         Join 10,000+ developers building the future. Collaborate on projects, share knowledge, and level up together.
@@ -91,33 +97,35 @@ export default function CommunityFeed() {
                 <Tabs
                     value={activeTab}
                     onValueChange={(val) => {
-                        setActiveTab(val);
-                        if (val !== 'groups') {
+                        const newValue = val as "feed" | "squads" | "groups" | "reels";
+                        setActiveTab(newValue);
+                        // Always reset active group when switching tabs to ensure we see the LIST view, not a lingering chat.
+                        if (newValue === 'squads' || newValue === 'groups' || newValue === 'feed' || newValue === 'reels') {
                             useCommunityStore.getState().setActiveGroup(null);
                         }
                     }}
                     className="w-full space-y-8"
                 >
-                    {/* Floating Navigation Tabs */}
-                    <div className="sticky top-4 z-40 flex justify-center pb-4">
-                        <TabsList className="h-14 p-1bg-background/80 backdrop-blur-md border shadow-lg rounded-full px-2 gap-2">
-                            <TabsTrigger value="feed" className="rounded-full px-6 py-2.5 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground transition-all">
-                                <LayoutGrid className="mr-2 h-4 w-4" /> Global Feed
+                    {/* Navigation Tabs (Static) */}
+                    <div className="flex justify-center pb-8 pt-4">
+                        <TabsList className="h-14 p-1 bg-background/80 backdrop-blur-md border shadow-lg rounded-full px-2 gap-2">
+                            <TabsTrigger value="feed" className="rounded-full px-4 py-2 sm:px-6 sm:py-2.5 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground transition-all">
+                                <LayoutGrid className="mr-2 h-4 w-4" /> <span className="hidden sm:inline">Feed</span>
                             </TabsTrigger>
-                            <TabsTrigger value="projects" className="rounded-full px-6 py-2.5 data-[state=active]:bg-indigo-500 data-[state=active]:text-white transition-all">
-                                <Rocket className="mr-2 h-4 w-4" /> Find Squads
+                            <TabsTrigger value="squads" className="rounded-full px-4 py-2 sm:px-6 sm:py-2.5 data-[state=active]:bg-blue-500 data-[state=active]:text-white transition-all">
+                                <Rocket className="mr-2 h-4 w-4" /> <span className="hidden sm:inline">Squads</span>
                             </TabsTrigger>
-                            <TabsTrigger value="groups" className="rounded-full px-6 py-2.5 data-[state=active]:bg-blue-500 data-[state=active]:text-white transition-all">
-                                <Users className="mr-2 h-4 w-4" /> Study Groups
+                            <TabsTrigger value="groups" className="rounded-full px-4 py-2 sm:px-6 sm:py-2.5 data-[state=active]:bg-indigo-500 data-[state=active]:text-white transition-all">
+                                <Users className="mr-2 h-4 w-4" /> <span className="hidden sm:inline">Groups</span>
                             </TabsTrigger>
-                            <TabsTrigger value="reels" className="rounded-full px-6 py-2.5 data-[state=active]:bg-pink-500 data-[state=active]:text-white transition-all">
-                                <PlayCircle className="mr-2 h-4 w-4" /> Learning Reels
+                            <TabsTrigger value="reels" className="rounded-full px-4 py-2 sm:px-6 sm:py-2.5 data-[state=active]:bg-pink-500 data-[state=active]:text-white transition-all">
+                                <PlayCircle className="mr-2 h-4 w-4" /> <span className="hidden sm:inline">Reels</span>
                             </TabsTrigger>
                         </TabsList>
                     </div>
 
                     <TabsContent value="feed" className="max-w-2xl mx-auto space-y-6 animate-in fade-in duration-500">
-                        {/* Social Composer (Twitter/LinkedIn Style) */}
+                        {/* Social Composer */}
                         <Card className="border shadow-sm bg-card overflow-hidden">
                             <CardContent className="p-4">
                                 <div className="flex gap-4">
@@ -133,8 +141,6 @@ export default function CommunityFeed() {
                                             value={newPostContent}
                                             onChange={(e) => setNewPostContent(e.target.value)}
                                         />
-
-                                        {/* Media / Actions Row */}
                                         <div className="flex items-center justify-between pt-2 border-t border-border/40">
                                             <div className="flex items-center gap-1">
                                                 <Button variant="ghost" size="icon" className="text-blue-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-full h-9 w-9">
@@ -154,7 +160,6 @@ export default function CommunityFeed() {
                                                     {isGenerating ? "Drafting..." : "AI Rewrite"}
                                                 </Button>
                                             </div>
-
                                             <div className="flex items-center gap-3">
                                                 <Select value={postType} onValueChange={(v: string) => setPostType(v as PostType)}>
                                                     <SelectTrigger className="w-[120px] border-none shadow-none bg-muted/30 h-8 rounded-full text-xs font-semibold">
@@ -162,12 +167,10 @@ export default function CommunityFeed() {
                                                     </SelectTrigger>
                                                     <SelectContent>
                                                         <SelectItem value="update">Public</SelectItem>
-                                                        <SelectItem value="learning_milestone">Milestone</SelectItem>
                                                         <SelectItem value="question">Question</SelectItem>
                                                         <SelectItem value="resource">Resource</SelectItem>
                                                     </SelectContent>
                                                 </Select>
-
                                                 <Button
                                                     onClick={handlePost}
                                                     disabled={!newPostContent.trim()}
@@ -182,12 +185,11 @@ export default function CommunityFeed() {
                             </CardContent>
                         </Card>
 
-                        {/* Feed Items (LinkedIn/Twitter Hybrid) */}
+                        {/* Feed Items */}
                         <div className="space-y-4">
                             {posts.map((post) => (
                                 <Card key={post.id} className="overflow-hidden border shadow-sm hover:shadow-md transition-shadow bg-card">
                                     <div className="p-4 pb-2">
-                                        {/* Header */}
                                         <div className="flex items-start justify-between mb-2">
                                             <div className="flex gap-3">
                                                 <Avatar className="h-12 w-12 cursor-pointer border border-border/50">
@@ -198,140 +200,89 @@ export default function CommunityFeed() {
                                                 <div>
                                                     <div className="flex flex-col sm:flex-row sm:items-center gap-0.5 sm:gap-2">
                                                         <h3 className="font-bold text-sm hover:underline cursor-pointer">{post.userName}</h3>
-                                                        <span className="text-muted-foreground hidden sm:inline">•</span>
-                                                        <span className="text-xs text-muted-foreground">{formatDistanceToNow(post.timestamp, { addSuffix: true })}</span>
+                                                        <div className="font-semibold text-base flex items-center gap-2">
+                                                            <span className={`text-[10px] px-2 py-0.5 rounded-full border ${post.type === 'question' ? 'bg-orange-500/10 text-orange-500 border-orange-500/20' : post.type === 'resource' ? 'bg-green-500/10 text-green-500 border-green-500/20' : 'bg-blue-500/10 text-blue-500 border-blue-500/20'}`}>
+                                                                {post.type}
+                                                            </span>
+                                                        </div>
+                                                        <div className="text-xs text-muted-foreground">{formatDistanceToNow(post.timestamp, { addSuffix: true })}</div>
                                                     </div>
-                                                    <p className="text-xs text-muted-foreground">Full Stack Developer @ Local App</p>
                                                 </div>
                                             </div>
+                                            <Button variant="ghost" size="icon" className="opacity-0 group-hover:opacity-100 transition-opacity"><Share2 className="w-4 h-4" /></Button>
+                                        </div>
+                                        <p className="mb-6 text-foreground/90 leading-relaxed whitespace-pre-wrap">{post.content}</p>
 
-                                            <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground">
-                                                <div className="flex gap-0.5">
-                                                    <div className="w-1 h-1 rounded-full bg-current" />
-                                                    <div className="w-1 h-1 rounded-full bg-current" />
-                                                    <div className="w-1 h-1 rounded-full bg-current" />
-                                                </div>
+                                        <div className="flex items-center gap-6 pt-4 border-t border-border/50">
+                                            <Button
+                                                variant="ghost"
+                                                size="sm"
+                                                className={`hover:bg-pink-500/10 hover:text-pink-500 ${post.hasLiked ? 'text-pink-500' : 'text-muted-foreground'}`}
+                                                onClick={() => toggleLike(post.id, user?.uid || 'anon')}
+                                            >
+                                                <Heart className={`w-4 h-4 mr-2 ${post.hasLiked ? 'fill-current' : ''}`} /> {post.likes}
+                                            </Button>
+                                            <Button
+                                                variant="ghost"
+                                                size="sm"
+                                                className="hover:bg-blue-500/10 hover:text-blue-500 text-muted-foreground"
+                                                onClick={() => setActiveCommentBox(activeCommentBox === post.id ? null : post.id)}
+                                            >
+                                                <MessageCircle className="w-4 h-4 mr-2" /> {post.comments.length}
                                             </Button>
                                         </div>
 
-                                        {/* Content */}
-                                        <div className="pl-[60px] pr-2">
-                                            <p className="text-sm leading-relaxed whitespace-pre-wrap mb-3 text-foreground/90">
-                                                {post.content}
-                                            </p>
-                                            {post.topicTag && (
-                                                <span className="inline-block text-blue-600 hover:underline cursor-pointer text-sm mb-3">#{post.topicTag}</span>
-                                            )}
-                                        </div>
-                                    </div>
-
-                                    {/* Stats (LinkedIn Style) */}
-                                    <div className="px-4 py-2 border-t border-border/40 flex items-center justify-between text-xs text-muted-foreground">
-                                        <div className="flex items-center gap-1 hover:text-blue-600 cursor-pointer">
-                                            <div className="flex -space-x-1">
-                                                <div className="w-4 h-4 rounded-full bg-blue-500 flex items-center justify-center ring-2 ring-background">
-                                                    <ThumbsUp className="h-2 w-2 text-white fill-current" />
-                                                </div>
-                                                <div className="w-4 h-4 rounded-full bg-red-500 flex items-center justify-center ring-2 ring-background">
-                                                    <Heart className="h-2 w-2 text-white fill-current" />
-                                                </div>
-                                            </div>
-                                            <span className="ml-1">{post.likes}</span>
-                                        </div>
-                                        <div className="hover:underline cursor-pointer">
-                                            {post.comments.length} comments • 4 reposts
-                                        </div>
-                                    </div>
-
-                                    {/* Action Buttons (Twitter x LinkedIn) */}
-                                    <div className="px-2 py-1 flex items-center justify-between border-t border-border/40">
-                                        <Button
-                                            variant="ghost"
-                                            size="sm"
-                                            onClick={() => toggleLike(post.id, user?.uid || '')}
-                                            className={`flex-1 gap-2 rounded-md hover:bg-muted/50 ${post.hasLiked ? 'text-blue-600' : 'text-muted-foreground'}`}
-                                        >
-                                            <ThumbsUp className={`h-4 w-4 ${post.hasLiked ? 'fill-current' : ''}`} />
-                                            <span className="hidden sm:inline font-medium">Like</span>
-                                        </Button>
-
-                                        <Button
-                                            variant="ghost"
-                                            size="sm"
-                                            onClick={() => setActiveCommentBox(activeCommentBox === post.id ? null : post.id)}
-                                            className="flex-1 gap-2 rounded-md hover:bg-muted/50 text-muted-foreground"
-                                        >
-                                            <MessageCircle className="h-4 w-4" />
-                                            <span className="hidden sm:inline font-medium">Comment</span>
-                                        </Button>
-
-                                        <Button variant="ghost" size="sm" className="flex-1 gap-2 rounded-md hover:bg-muted/50 text-muted-foreground">
-                                            <Share2 className="h-4 w-4" />
-                                            <span className="hidden sm:inline font-medium">Repost</span>
-                                        </Button>
-
-                                        <Button variant="ghost" size="sm" className="flex-1 gap-2 rounded-md hover:bg-muted/50 text-muted-foreground">
-                                            <Send className="h-4 w-4" />
-                                            <span className="hidden sm:inline font-medium">Send</span>
-                                        </Button>
-                                    </div>
-
-                                    {/* Comments Section */}
-                                    {(activeCommentBox === post.id || post.comments.length > 0) && (
-                                        <div className="bg-muted/5 p-4 space-y-4 border-t border-border/40">
-                                            {activeCommentBox === post.id && (
-                                                <div className="flex gap-3">
+                                        {activeCommentBox === post.id && (
+                                            <div className="mt-6 pt-4 border-t border-border/50 animate-in fade-in slide-in-from-top-2">
+                                                <div className="flex gap-3 mb-4">
                                                     <Avatar className="h-8 w-8">
-                                                        <AvatarFallback>{user?.email?.[0].toUpperCase()}</AvatarFallback>
+                                                        <AvatarFallback className="bg-slate-200 dark:bg-slate-800 text-xs">U</AvatarFallback>
                                                     </Avatar>
-                                                    <div className="flex-1 space-y-2">
+                                                    <div className="flex-1 flex gap-2">
                                                         <Textarea
-                                                            placeholder="Add a comment..."
-                                                            className="min-h-[60px] py-3 text-sm rounded-xl resize-none bg-background shadow-sm"
+                                                            placeholder="Write a comment..."
+                                                            className="min-h-[40px] h-[40px] py-2 resize-none rounded-2xl"
                                                             value={commentInputs[post.id] || ""}
                                                             onChange={(e) => setCommentInputs(prev => ({ ...prev, [post.id]: e.target.value }))}
                                                         />
-                                                        <div className="flex justify-end">
-                                                            <Button size="sm" onClick={() => handleCommentSubmit(post.id)} className="rounded-full px-4 h-8 bg-blue-600 hover:bg-blue-700 text-white">
-                                                                Post
-                                                            </Button>
-                                                        </div>
+                                                        <Button size="icon" className="rounded-full w-10 h-10 shrink-0" onClick={() => handleCommentSubmit(post.id)}>
+                                                            <Send className="w-4 h-4" />
+                                                        </Button>
                                                     </div>
                                                 </div>
-                                            )}
-                                            {post.comments.map(c => (
-                                                <div key={c.id} className="flex gap-3">
-                                                    <Avatar className="h-8 w-8">
-                                                        <AvatarFallback>{c.userName[0]}</AvatarFallback>
-                                                    </Avatar>
-                                                    <div className="flex-1">
-                                                        <div className="bg-background border rounded-tr-2xl rounded-br-2xl rounded-bl-2xl p-3 shadow-sm">
-                                                            <div className="flex justify-between items-start mb-1">
-                                                                <span className="font-bold text-xs hover:underline cursor-pointer">{c.userName}</span>
-                                                                <span className="text-[10px] text-muted-foreground">2h</span>
+                                                <div className="space-y-4 pl-11">
+                                                    {post.comments.map(comment => (
+                                                        <div key={comment.id} className="bg-muted/30 p-3 rounded-2xl rounded-tl-none text-sm">
+                                                            <div className="font-semibold text-xs mb-1 flex justify-between">
+                                                                {comment.userName}
+                                                                <span className="text-muted-foreground font-normal">{formatDistanceToNow(comment.timestamp)} ago</span>
                                                             </div>
-                                                            <p className="text-sm text-foreground/90">{c.content}</p>
+                                                            {comment.content}
                                                         </div>
-                                                        <div className="flex gap-4 mt-1 pl-2 text-xs text-muted-foreground font-medium">
-                                                            <span className="hover:text-foreground cursor-pointer">Like</span>
-                                                            <span className="hover:text-foreground cursor-pointer">Reply</span>
-                                                        </div>
-                                                    </div>
+                                                    ))}
                                                 </div>
-                                            ))}
-                                        </div>
-                                    )}
+                                            </div>
+                                        )}
+                                    </div>
                                 </Card>
                             ))}
                         </div>
                     </TabsContent>
 
-                    <TabsContent value="projects" className="animate-in fade-in slide-in-from-right-8 duration-500">
-                        <ProjectFinder />
+                    <TabsContent value="squads" className="animate-in fade-in slide-in-from-right-8 duration-500">
+                        {activeGroupId ? (
+                            <div className="h-[80vh] border rounded-xl overflow-hidden shadow-2xl">
+                                <GroupChatView />
+                            </div>
+                        ) : <ProjectFinder />}
                     </TabsContent>
 
                     <TabsContent value="groups" className="mt-0 focus-visible:outline-none">
-                        {activeGroupId ? <GroupChatView /> : <GroupsView />}
+                        {activeGroupId ? (
+                            <div className="h-[80vh] border rounded-xl overflow-hidden shadow-2xl">
+                                <GroupChatView />
+                            </div>
+                        ) : <GroupsView />}
                     </TabsContent>
 
                     <TabsContent value="reels" className="animate-in fade-in slide-in-from-right-8 duration-500">

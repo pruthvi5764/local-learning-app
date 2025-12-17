@@ -357,6 +357,14 @@ class VoiceService {
                     return;
                 }
 
+                // Ignore not-allowed errors (autoplay restrictions)
+                if (event.error === 'not-allowed') {
+                    console.log('Speech synthesis prevented (autoplay blocked).');
+                    this.setState('idle');
+                    resolve();
+                    return;
+                }
+
                 // Only log actual errors
                 console.warn('Speech synthesis interrupt/error:', event.error);
 

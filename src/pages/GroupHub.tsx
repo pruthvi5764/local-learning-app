@@ -1,215 +1,125 @@
-
-import { useState, useEffect, useRef } from 'react';
-import { useGroupStore } from '@/store/useGroupStore';
-import { useAppStore } from '@/store/useAppStore';
+import { useState } from 'react';
+import { useCommunityStore } from '@/store/useCommunityStore';
+import { ProjectFinder } from '@/components/community/ProjectFinder';
+import { GroupsView } from '@/components/community/GroupsView';
+import { GroupChatView } from '@/components/community/GroupChatView';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Send, Users, FileText, Phone, PhoneOff, Copy } from 'lucide-react';
+import { Rocket, Users, ArrowLeft, ArrowRight, CircuitBoard } from 'lucide-react';
 
 export default function GroupHub() {
-    const { user } = useAppStore();
-    const {
-        currentGroup,
-        messages,
-        createGroup,
-        joinGroup,
-        leaveGroup,
-        sendMessage,
-        updateSharedNotes,
-        setVoiceUrl,
-        isLoading,
-        error
-    } = useGroupStore();
+    const { activeGroupId } = useCommunityStore();
+    const [viewMode, setViewMode] = useState<'hub' | 'squads' | 'groups'>('hub');
 
-    const [inputCode, setInputCode] = useState("");
-    const [msgInput, setMsgInput] = useState("");
-    const [isVoiceActive, setIsVoiceActive] = useState(false);
-    const scrollRef = useRef<HTMLDivElement>(null);
+    // If inside a group chat, show the chat view full screen
+    if (activeGroupId) {
+        return <GroupChatView />;
+    }
 
-    // Auto-scroll chat
-    useEffect(() => {
-        if (scrollRef.current) {
-            scrollRef.current.scrollIntoView({ behavior: 'smooth' });
-        }
-    }, [messages]);
-
-    const handleCreate = async () => {
-        if (!inputCode.trim()) return;
-        await createGroup(inputCode);
-    };
-
-    const handleJoin = async () => {
-        if (!inputCode.trim()) return;
-        await joinGroup(inputCode);
-    };
-
-    const handleSend = async (e?: React.FormEvent) => {
-        e?.preventDefault();
-        if (!msgInput.trim()) return;
-        await sendMessage(msgInput);
-        setMsgInput("");
-    };
-
-    const toggleVoice = async () => {
-        if (isVoiceActive) {
-            setIsVoiceActive(false);
-            // In a real app, destroy Jitsi instance
-        } else {
-            // Generate a Jitsi room
-            const roomName = `local-learn-${currentGroup?.id}`;
-            const url = `https://meet.jit.si/${roomName}`;
-            await setVoiceUrl(url);
-            setIsVoiceActive(true);
-            window.open(url, '_blank', 'width=800,height=600');
-        }
-    };
-
-    if (!currentGroup) {
+    // Main Hub Landing Page
+    if (viewMode === 'hub') {
         return (
-            <div className="flex flex-col items-center justify-center h-full p-4 space-y-8 animate-in fade-in">
-                <div className="text-center max-w-lg space-y-2">
-                    <h1 className="text-4xl font-bold tracking-tight">Social Learning Hub</h1>
-                    <p className="text-muted-foreground text-lg">
-                        Collaborate with friends in real-time. Share notes, chat, and learn together.
+            <div className="w-full h-[800px] rounded-3xl md:h-[600px] flex flex-col items-center justify-center p-6 relative overflow-hidden bg-slate-950 border border-white/10 shadow-2xl">
+                {/* Premium Background FX */}
+                <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,_var(--tw-gradient-stops))] from-indigo-900/20 via-slate-950 to-slate-950 -z-10" />
+                <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-purple-500/10 rounded-full blur-3xl animate-pulse-slow -z-10" />
+                <div className="absolute bottom-0 left-0 w-[500px] h-[500px] bg-blue-500/10 rounded-full blur-3xl animate-pulse-slow delay-1000 -z-10" />
+
+                <div className="text-center space-y-6 mb-16 animate-in fade-in slide-in-from-top-10 duration-700 max-w-2xl">
+                    <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/5 border border-white/10 text-xs font-mono text-blue-300 mb-4">
+                        <CircuitBoard className="h-3 w-3" /> NETWORK_PROTOCOL_INITIATED
+                    </div>
+                    <h1 className="text-5xl md:text-7xl font-black tracking-tighter text-white drop-shadow-2xl">
+                        <span className="bg-clip-text text-transparent bg-gradient-to-r from-blue-400 via-purple-400 to-pink-400">
+                            Nexus Hub
+                        </span>
+                    </h1>
+                    <p className="text-lg text-slate-400 font-light leading-relaxed">
+                        Connect with the hive mind. Find your squad to build the next big thing, or join a study group to master your craft.
                     </p>
                 </div>
 
-                <div className="grid gap-8 md:grid-cols-2 w-full max-w-4xl">
-                    <Card>
-                        <CardHeader>
-                            <CardTitle>Create a Group</CardTitle>
-                            <CardDescription>Start a new study squad.</CardDescription>
-                        </CardHeader>
-                        <CardContent className="space-y-4">
-                            <Input
-                                placeholder="Give your group a name..."
-                                value={inputCode}
-                                onChange={e => setInputCode(e.target.value)}
-                            />
-                            <Button className="w-full" onClick={handleCreate} disabled={isLoading}>
-                                {isLoading ? "Creating..." : "Create Group"}
-                            </Button>
-                        </CardContent>
-                    </Card>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-8 w-full max-w-5xl px-4">
+                    {/* Squads Card */}
+                    <div
+                        onClick={() => setViewMode('squads')}
+                        className="group relative cursor-pointer h-80 rounded-3xl overflow-hidden border border-white/10 bg-slate-900/50 backdrop-blur-xl transition-all duration-500 hover:scale-[1.02] hover:shadow-2xl hover:shadow-purple-500/20"
+                    >
+                        <div className="absolute inset-0 bg-gradient-to-br from-purple-600/20 to-indigo-600/20 opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+                        <div className="absolute inset-0 p-8 flex flex-col justify-between z-10">
+                            <div>
+                                <div className="h-14 w-14 rounded-2xl bg-purple-500/20 flex items-center justify-center mb-6 text-purple-400 group-hover:scale-110 transition-transform duration-500">
+                                    <Rocket className="h-7 w-7" />
+                                </div>
+                                <h2 className="text-3xl font-bold text-white mb-2 group-hover:text-purple-300 transition-colors">Find a Squad</h2>
+                                <p className="text-slate-400 text-sm leading-relaxed">
+                                    Browse open projects, join hackathon teams, and collaborate on real-world software.
+                                </p>
+                            </div>
+                            <div className="flex items-center text-purple-400 font-semibold group-hover:translate-x-2 transition-transform">
+                                Launch Project Finder <ArrowRight className="ml-2 h-4 w-4" />
+                            </div>
+                        </div>
+                        {/* Decorative Grid */}
+                        <div className="absolute inset-0 bg-grid-white/5 mask-linear-gradient-to-b opacity-50" />
+                    </div>
 
-                    <Card>
-                        <CardHeader>
-                            <CardTitle>Join by ID</CardTitle>
-                            <CardDescription>Enter a Group ID to join.</CardDescription>
-                        </CardHeader>
-                        <CardContent className="space-y-4">
-                            <Input
-                                placeholder="Paste Group ID here..."
-                                value={inputCode}
-                                onChange={e => setInputCode(e.target.value)}
-                            />
-                            <Button variant="secondary" className="w-full" onClick={handleJoin} disabled={isLoading}>
-                                {isLoading ? "Joining..." : "Join Group"}
-                            </Button>
-                        </CardContent>
-                    </Card>
+                    {/* Study Groups Card */}
+                    <div
+                        onClick={() => setViewMode('groups')}
+                        className="group relative cursor-pointer h-80 rounded-3xl overflow-hidden border border-white/10 bg-slate-900/50 backdrop-blur-xl transition-all duration-500 hover:scale-[1.02] hover:shadow-2xl hover:shadow-blue-500/20"
+                    >
+                        <div className="absolute inset-0 bg-gradient-to-br from-blue-600/20 to-cyan-600/20 opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+                        <div className="absolute inset-0 p-8 flex flex-col justify-between z-10">
+                            <div>
+                                <div className="h-14 w-14 rounded-2xl bg-blue-500/20 flex items-center justify-center mb-6 text-blue-400 group-hover:scale-110 transition-transform duration-500">
+                                    <Users className="h-7 w-7" />
+                                </div>
+                                <h2 className="text-3xl font-bold text-white mb-2 group-hover:text-blue-300 transition-colors">Study Groups</h2>
+                                <p className="text-slate-400 text-sm leading-relaxed">
+                                    Join topic-based communities. Share notes, voice chat, and learn together in real-time.
+                                </p>
+                            </div>
+                            <div className="flex items-center text-blue-400 font-semibold group-hover:translate-x-2 transition-transform">
+                                Browse Communities <ArrowRight className="ml-2 h-4 w-4" />
+                            </div>
+                        </div>
+                        {/* Decorative Grid */}
+                        <div className="absolute inset-0 bg-grid-white/5 mask-linear-gradient-to-b opacity-50" />
+                    </div>
                 </div>
-
-                {error && <p className="text-destructive font-medium">{error}</p>}
             </div>
         );
     }
 
+    // Detailed Views (Squads or Groups)
     return (
-        <div className="flex h-full overflow-hidden">
-            {/* Sidebar */}
-            <div className="w-64 border-r bg-card flex flex-col p-4 space-y-4 hidden md:flex">
-                <div>
-                    <h2 className="font-bold text-xl truncate">{currentGroup.name}</h2>
-                    <div className="flex items-center text-xs text-muted-foreground mt-1 gap-1 cursor-pointer" onClick={() => navigator.clipboard.writeText(currentGroup.id)}>
-                        ID: {currentGroup.id.slice(0, 8)}... <Copy className="h-3 w-3" />
-                    </div>
-                </div>
-
-                <div className="flex-1 overflow-y-auto">
-                    <h3 className="text-xs font-semibold text-muted-foreground uppercase mb-2">Members</h3>
-                    <div className="space-y-2">
-                        {currentGroup.members.map((uid, i) => (
-                            <div key={i} className="flex items-center gap-2 text-sm">
-                                <Avatar className="h-6 w-6">
-                                    <AvatarFallback>{uid[0].toUpperCase()}</AvatarFallback>
-                                </Avatar>
-                                <span>{uid === user?.uid ? "You" : "Member"}</span>
-                            </div>
-                        ))}
-                    </div>
-                </div>
-
-                <div className="border-t pt-4 space-y-2">
+        <div className="flex flex-col w-full min-h-[600px] bg-transparent">
+            {/* Header */}
+            <div className="sticky top-0 z-40 bg-background/80 backdrop-blur-md border-b flex items-center justify-between p-4 px-6 animate-in slide-in-from-top-2">
+                <Button variant="ghost" className="gap-2 text-muted-foreground hover:text-foreground" onClick={() => setViewMode('hub')}>
+                    <ArrowLeft className="h-4 w-4" /> Back to Nexus
+                </Button>
+                <div className="flex gap-2">
                     <Button
-                        variant={isVoiceActive ? "destructive" : "default"}
-                        className="w-full"
-                        onClick={toggleVoice}
+                        variant={viewMode === 'squads' ? 'default' : 'ghost'}
+                        onClick={() => setViewMode('squads')}
+                        className={viewMode === 'squads' ? 'bg-purple-600 hover:bg-purple-700' : ''}
                     >
-                        {isVoiceActive ? <PhoneOff className="mr-2 h-4 w-4" /> : <Phone className="mr-2 h-4 w-4" />}
-                        {isVoiceActive ? "End Call" : "Start Voice"}
+                        <Rocket className="mr-2 h-4 w-4" /> Squads
                     </Button>
-                    <Button variant="outline" className="w-full" onClick={leaveGroup}>
-                        Leave Group
+                    <Button
+                        variant={viewMode === 'groups' ? 'default' : 'ghost'}
+                        onClick={() => setViewMode('groups')}
+                        className={viewMode === 'groups' ? 'bg-blue-600 hover:bg-blue-700' : ''}
+                    >
+                        <Users className="mr-2 h-4 w-4" /> Groups
                     </Button>
                 </div>
             </div>
 
-            {/* Main Content */}
-            <div className="flex-1 flex flex-col min-w-0">
-                <Tabs defaultValue="chat" className="flex-1 flex flex-col">
-                    <div className="border-b px-4 py-2 flex items-center justify-between">
-                        <TabsList>
-                            <TabsTrigger value="chat"><Users className="mr-2 h-4 w-4" /> Chat</TabsTrigger>
-                            <TabsTrigger value="notes"><FileText className="mr-2 h-4 w-4" /> Shared Notes</TabsTrigger>
-                        </TabsList>
-                        {/* Mobile Header stuff could go here */}
-                    </div>
-
-                    <TabsContent value="chat" className="flex-1 flex flex-col m-0 p-0 overflow-hidden">
-                        <div className="flex-1 overflow-y-auto p-4 space-y-4">
-                            {messages.map((msg) => (
-                                <div key={msg.id} className={`flex flex-col ${msg.senderId === user?.uid ? 'items-end' : 'items-start'}`}>
-                                    <div className={`max-w-[80%] rounded-lg p-3 ${msg.senderId === user?.uid ? 'bg-primary text-primary-foreground' : 'bg-muted'}`}>
-                                        <p className="text-xs opacity-70 mb-1">{msg.senderName}</p>
-                                        <p className="text-sm">{msg.text}</p>
-                                    </div>
-                                    <span className="text-[10px] text-muted-foreground mt-1">
-                                        {new Date(msg.timestamp?.toDate()).toLocaleTimeString()}
-                                    </span>
-                                </div>
-                            ))}
-                            <div ref={scrollRef} />
-                        </div>
-                        <div className="p-4 border-t bg-background">
-                            <form className="flex gap-2" onSubmit={handleSend}>
-                                <Input
-                                    value={msgInput}
-                                    onChange={e => setMsgInput(e.target.value)}
-                                    placeholder="Type a message..."
-                                    className="flex-1"
-                                />
-                                <Button type="submit" size="icon">
-                                    <Send className="h-4 w-4" />
-                                </Button>
-                            </form>
-                        </div>
-                    </TabsContent>
-
-                    <TabsContent value="notes" className="flex-1 m-0 p-4 h-full">
-                        <textarea
-                            className="w-full h-full resize-none p-4 rounded-md border bg-card focus:outline-none focus:ring-2 focus:ring-primary font-mono text-sm"
-                            placeholder="Type here to collaborate on notes..."
-                            value={currentGroup.sharedNotes || ""}
-                            onChange={(e) => updateSharedNotes(e.target.value)}
-                        />
-                    </TabsContent>
-                </Tabs>
-            </div>
+            <main className="flex-1 container max-w-6xl mx-auto p-6 animate-in fade-in duration-500">
+                {viewMode === 'squads' ? <ProjectFinder /> : <GroupsView />}
+            </main>
         </div>
     );
 }

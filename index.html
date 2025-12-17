@@ -1,13 +1,149 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>local-learning-app</title>
-  </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
-  </body>
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes" />
+  <meta name="theme-color" content="#ffffff" />
+
+  <!-- Primary Meta Tags -->
+  <title>LearnEng - Personalized AI Learning Roadmaps</title>
+  <meta name="title" content="LearnEng - Personalized AI Learning Roadmaps" />
+  <meta name="description"
+    content="Master any skill with LearnEng. AI-generated learning roadmaps, intelligent video recommendations, and structured paths from beginner to advanced." />
+  <meta name="keywords"
+    content="LearnEng, AI learning, personalized roadmap, YouTube learning, computer science, programming, engineering, self-taught, educational technology" />
+  <meta name="author" content="LearnEng Team" />
+  <meta name="language" content="English" />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://rodemapx.online/" />
+
+  <!-- Open Graph / Facebook -->
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://rodemapx.online/" />
+  <meta property="og:title" content="LearnEng - Personalized AI Learning Roadmaps" />
+  <meta property="og:description"
+    content="Master any skill with LearnEng. AI-generated learning roadmaps, intelligent video recommendations, and structured paths from beginner to advanced." />
+  <meta property="og:image" content="https://rodemapx.online/og-image.jpg" />
+
+  <!-- Twitter -->
+  <meta property="twitter:card" content="summary_large_image" />
+  <meta property="twitter:url" content="https://rodemapx.online/" />
+  <meta property="twitter:title" content="LearnEng - Personalized AI Learning Roadmaps" />
+  <meta property="twitter:description"
+    content="Master any skill with LearnEng. AI-generated learning roadmaps, intelligent video recommendations, and structured paths from beginner to advanced." />
+  <meta property="twitter:image" content="https://rodemapx.online/og-image.jpg" />
+
+  <!-- Performance & Preconnect -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="dns-prefetch" href="https://www.youtube.com" />
+  <link rel="icon" type="image/png" href="/logo.png" />
+  <link rel="manifest" href="/manifest.json" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="LearnEng" />
+
+  <!-- Verification Placeholders -->
+  <meta name="google-site-verification" content="YOUR_GOOGLE_VERIFICATION_TOKEN" />
+  <meta name="msvalidate.01" content="YOUR_BING_VERIFICATION_TOKEN" />
+
+  <!-- JSON-LD Structured Data -->
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "WebApplication",
+          "name": "LearnEng",
+          "url": "https://rodemapx.online/",
+          "description": "LearnEng - AI-powered platform generating personalized learning paths and video recommendations.",
+          "applicationCategory": "EducationalApplication",
+          "operatingSystem": "All",
+          "offers": {
+            "@type": "Offer",
+            "price": "0",
+            "priceCurrency": "USD"
+          }
+        },
+        {
+          "@type": "EducationalOrganization",
+          "name": "LearnEng",
+          "url": "https://rodemapx.online/",
+          "logo": "https://rodemapx.online/logo.png",
+          "sameAs": [
+            "https://twitter.com/ailearningengine",
+            "https://github.com/ailearningengine"
+          ]
+        },
+        {
+          "@type": "BreadcrumbList",
+          "itemListElement": [
+            {
+              "@type": "ListItem",
+              "position": 1,
+              "name": "Home",
+              "item": "https://ai-learning-engine.vercel.app/"
+            },
+            {
+              "@type": "ListItem",
+              "position": 2,
+              "name": "Roadmaps",
+              "item": "https://ai-learning-engine.vercel.app/groups"
+            }
+          ]
+        },
+        {
+          "@type": "FAQPage",
+          "mainEntity": [
+            {
+              "@type": "Question",
+              "name": "How does the AI Roadmap work?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Our AI analyzes your goals and experience level to generate a custom step-by-step learning path with curated resources."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "Is it free to use?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Yes, we offer free access to AI-generated roadmaps and video recommendations."
+              }
+            }
+          ]
+        }
+      ]
+    }
+    </script>
+</head>
+
+<body>
+  <div id="root"></div>
+  <script type="module" src="/src/main.tsx"></script>
+  <!-- Lazy Load Observer for Images (Optional Helper) -->
+  <script>
+    document.addEventListener("DOMContentLoaded", function () {
+      var lazyImages = [].slice.call(document.querySelectorAll("img.lazy"));
+      if ("IntersectionObserver" in window) {
+        let lazyImageObserver = new IntersectionObserver(function (entries, observer) {
+          entries.forEach(function (entry) {
+            if (entry.isIntersecting) {
+              let lazyImage = entry.target;
+              lazyImage.src = lazyImage.dataset.src;
+              lazyImage.classList.remove("lazy");
+              lazyImageObserver.unobserve(lazyImage);
+            }
+          });
+        });
+        lazyImages.forEach(function (lazyImage) {
+          lazyImageObserver.observe(lazyImage);
+        });
+      }
+    });
+  </script>
+</body>
+
 </html>

@@ -5,6 +5,9 @@ export interface SubTopic {
     type: 'explanation' | 'example' | 'code' | 'exercise' | 'quiz' | 'project';
     estimatedMinutes?: number;
     description?: string;
+    startedAt?: number;
+    completedAt?: number;
+    timeSpent?: number; // minutes
 }
 
 export interface Topic {
@@ -16,6 +19,7 @@ export interface Topic {
     description?: string;
     estimatedTime?: string; // e.g., "2 hours"
     prerequisites?: string[];
+    totalTimeSpent?: number;
 }
 
 export interface Category {
@@ -24,6 +28,10 @@ export interface Category {
     icon: string; // Lucide icon name
     topics: Topic[];
     totalProgress: number; // 0 to 100
+    motivationalQuote?: string;
+    totalTimeSpent?: number;
+    projectedFinishDate?: string;
+    level?: 'beginner' | 'intermediate' | 'advanced';
 }
 
 export interface LessonContent {

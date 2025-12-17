@@ -1,10 +1,12 @@
 import { CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Button } from "@/components/ui/button";
-import { ArrowRight, Code, Layout, Atom, Footprints, Flame, Sword, Server, Database, Smartphone, Trophy, Target, Sparkles, Plus, Trash2 } from "lucide-react";
-import { Link } from "react-router-dom";
+import { ArrowRight, Code, Layout, Atom, Footprints, Flame, Sword, Server, Database, Smartphone, Trophy, Target, Sparkles, Plus, Trash2, Zap } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
 import { CreatePathDialog } from "@/components/CreatePathDialog";
 import { useAppStore, AVAILABLE_BADGES, type LayoutTheme } from "@/store/useAppStore";
+import { useState } from "react";
+import { Input } from "@/components/ui/input";
 
 const iconMap: Record<string, any> = {
     Layout, Atom, Code, Footprints, Flame, Sword, Server, Database, Smartphone
@@ -100,6 +102,82 @@ export function WelcomeWidget() {
                         </div>
                     )}
                 </div>
+            </div>
+        </div>
+    );
+}
+
+
+
+export function QuickNoteWidget() {
+    const { createQuickNote, categories } = useAppStore();
+    const navigate = useNavigate();
+    const [topic, setTopic] = useState("");
+
+    const quickCategory = categories.find(c => c.id === 'quick-notes-category');
+    const recentTopic = quickCategory?.topics[0]; // Get most recent
+
+    const handleCreate = () => {
+        if (!topic.trim()) return;
+        const { categoryId, topicId, subTopicId } = createQuickNote(topic);
+        navigate(`/category/${categoryId}/topic/${topicId}/lesson/${subTopicId}`);
+    };
+
+    const handleOpenRecent = () => {
+        if (quickCategory && recentTopic) {
+            const subId = recentTopic.subtopics[0]?.id;
+            if (subId) navigate(`/category/${quickCategory.id}/topic/${recentTopic.id}/lesson/${subId}`);
+        }
+    };
+
+    return (
+        <div className="relative overflow-hidden rounded-2xl p-6 h-full min-h-[180px] flex flex-col justify-between transition-all duration-300 group hover:-translate-y-1 hover:shadow-lg bg-gradient-to-br from-sky-50 to-blue-50 dark:from-slate-900 dark:to-slate-800 border border-sky-100 dark:border-slate-800">
+            {/* Background Decor */}
+            <div className="absolute top-0 right-0 p-3 opacity-10 group-hover:opacity-20 transition-opacity">
+                <Zap className="w-24 h-24 text-sky-500 rotate-12" />
+            </div>
+
+            <div className="relative z-10 flex-1">
+                <div className="flex items-center gap-2 mb-2">
+                    <div className="p-1.5 rounded-md bg-sky-500/10 text-sky-600 dark:text-sky-400">
+                        <Zap className="h-4 w-4" />
+                    </div>
+                    <h3 className="font-bold text-slate-800 dark:text-slate-100">Quick Note</h3>
+                </div>
+
+                {recentTopic ? (
+                    <div onClick={handleOpenRecent} className="cursor-pointer group/note mt-2 bg-white/50 dark:bg-black/20 p-3 rounded-lg border border-sky-100 dark:border-white/5 hover:bg-white/80 transition-all">
+                        <div className="font-semibold text-sm text-slate-800 dark:text-slate-200 mb-1 flex items-center gap-2">
+                            {recentTopic.title}
+                            <ArrowRight className="h-3 w-3 opacity-0 group-hover/note:opacity-100 -translate-x-2 group-hover/note:translate-x-0 transition-all" />
+                        </div>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 font-mono">
+                            Click to open your notes...
+                        </p>
+                    </div>
+                ) : (
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mb-4 line-clamp-2">
+                        Instantly create a minimal note card. No AI credits used.
+                    </p>
+                )}
+            </div>
+
+            <div className="relative z-10 flex gap-2 mt-4">
+                <Input
+                    placeholder="New Topic..."
+                    value={topic}
+                    onChange={(e) => setTopic(e.target.value)}
+                    className="bg-white/80 dark:bg-black/50 border-0 shadow-sm focus-visible:ring-1 focus-visible:ring-sky-500 backdrop-blur-sm h-9 text-xs"
+                    onKeyDown={(e) => e.key === 'Enter' && handleCreate()}
+                />
+                <Button
+                    onClick={handleCreate}
+                    disabled={!topic.trim()}
+                    size="icon"
+                    className="shrink-0 h-9 w-9 bg-sky-500 hover:bg-sky-600 shadow-sm text-white"
+                >
+                    <Plus className="h-4 w-4" />
+                </Button>
             </div>
         </div>
     );
@@ -216,6 +294,13 @@ export function DailyGoalWidget() {
             </div>
         </div>
     );
+}
+
+// ... existing imports ...
+import { MindMapGenerator } from "@/components/Dashboard/MindMapGenerator";
+
+export function MindMapWidget() {
+    return <MindMapGenerator />;
 }
 
 export function BadgesWidget() {

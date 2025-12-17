@@ -2,6 +2,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import type { Category, UserProgress, Badge, LessonContent, Note, VideoFeedback, LearningPlaylist, LanguagePreference } from '../types';
+import { generateTopicsForLevel } from '@/lib/ai-service';
 
 export interface User {
     uid: string;
@@ -22,11 +23,14 @@ interface AppState {
     notes: Record<string, Note>;
     theme: 'light' | 'dark';
     aiSettings: {
-        provider: 'gemini' | 'openai' | 'custom';
-        apiKey: string;
+        provider: 'openai' | 'groq' | 'gemini' | 'google';
+        apiKey: string; // @deprecated - kept for backward compatibility
+        openaiApiKey?: string;
+        groqApiKey?: string;
+        geminiApiKey?: string;
         model: string;
         baseUrl?: string;
-        youtubeApiKey?: string; // YouTube Data API v3 key for enhanced video search
+        youtubeApiKey?: string;
     };
 
     // Enhancement states
@@ -34,6 +38,8 @@ interface AppState {
     learningPlaylists: LearningPlaylist[];
     languagePreference: LanguagePreference;
     layoutConfig: LayoutConfig;
+    isSetupCompanionOpen: boolean;
+    setupCompanionProvider: 'groq' | 'openai' | 'youtube' | null;
 
     setTheme: (theme: 'light' | 'dark') => void;
     setLayoutConfig: (config: LayoutConfig) => void;
@@ -46,6 +52,8 @@ interface AppState {
     createPlaylist: (playlist: LearningPlaylist) => void;
     updatePlaylistProgress: (playlistId: string, videoId: string, completed: boolean) => void;
     setLanguagePreference: (preference: Partial<LanguagePreference>) => void;
+    openSetupCompanion: (provider?: 'groq' | 'openai' | 'youtube') => void;
+    closeSetupCompanion: () => void;
 
     addCategory: (category: Category) => void;
     removeCategory: (categoryId: string) => void;
@@ -55,6 +63,10 @@ interface AppState {
     cacheLesson: (topicId: string, content: string, videoId?: string) => void;
     clearLessonCache: (topicId?: string) => void;
     saveNote: (topicId: string, content: string) => void;
+    logTime: (categoryId: string, topicId: string, subTopicId: string, minutes: number) => void;
+    createQuickNote: (topic: string) => { categoryId: string, topicId: string, subTopicId: string };
+    upgradeCategory: (categoryId: string) => Promise<void>;
+
 
     loadFromCloud: (uid: string) => Promise<void>;
     syncToCloud: () => Promise<void>;
@@ -62,7 +74,7 @@ interface AppState {
 
 export type LayoutMode = 'grid' | 'stack' | 'minimal' | 'dense';
 export type LayoutTheme = 'default' | 'educational' | 'hacker' | 'sunset' | 'minimalist';
-export type WidgetType = 'welcome' | 'courses' | 'daily_goal' | 'badges' | 'actions';
+export type WidgetType = 'welcome' | 'courses' | 'daily_goal' | 'badges' | 'actions' | 'quick_note' | 'mind_map';
 
 export interface LayoutConfig {
     mode: LayoutMode;
@@ -73,25 +85,25 @@ export interface LayoutConfig {
 export const DEFAULT_LAYOUT: LayoutConfig = {
     mode: 'grid',
     theme: 'default',
-    widgets: ['welcome', 'courses', 'daily_goal', 'badges']
+    widgets: ['welcome', 'quick_note', 'mind_map', 'courses', 'daily_goal', 'badges']
 };
 
 export const EDUCATIONAL_LAYOUT: LayoutConfig = {
     mode: 'stack',
     theme: 'educational',
-    widgets: ['daily_goal', 'courses', 'welcome']
+    widgets: ['daily_goal', 'quick_note', 'mind_map', 'courses', 'welcome']
 };
 
 export const HACKER_LAYOUT: LayoutConfig = {
     mode: 'grid',
     theme: 'hacker',
-    widgets: ['welcome', 'badges', 'daily_goal', 'courses']
+    widgets: ['welcome', 'badges', 'daily_goal', 'courses', 'mind_map']
 };
 
 export const MINIMALIST_LAYOUT: LayoutConfig = {
     mode: 'minimal',
     theme: 'minimalist',
-    widgets: ['welcome', 'courses']
+    widgets: ['welcome', 'quick_note', 'mind_map', 'courses']
 };
 
 export const FUTURISTIC_LAYOUT: LayoutConfig = {
@@ -152,9 +164,11 @@ export const useAppStore = create<AppState>()(
             theme: 'dark',
             layoutConfig: DEFAULT_LAYOUT,
             aiSettings: {
-                provider: 'gemini',
+                provider: 'openai', // Default preference
                 apiKey: '',
-                model: 'gemini-pro',
+                openaiApiKey: '',
+                groqApiKey: '',
+                model: 'gpt-4o-mini',
             },
 
             // Enhancement initial states
@@ -165,6 +179,8 @@ export const useAppStore = create<AppState>()(
                 fallback: ['en'],
                 subtitlesAcceptable: true,
             },
+            isSetupCompanionOpen: false,
+            setupCompanionProvider: null,
 
             setTheme: (theme) => set({ theme }),
             setLayoutConfig: (config) => set({ layoutConfig: config }),
@@ -189,7 +205,7 @@ export const useAppStore = create<AppState>()(
                             if (topic.id !== topicId) return topic;
 
                             const newSubtopics = topic.subtopics.map((sub) =>
-                                sub.id === subTopicId ? { ...sub, isCompleted: true } : sub
+                                sub.id === subTopicId ? { ...sub, isCompleted: true, completedAt: Date.now() } : sub
                             );
 
                             // --- DYNAMIC QUIZ INJECTION LOGIC ---
@@ -274,6 +290,152 @@ export const useAppStore = create<AppState>()(
                         }
                     };
                 });
+            },
+
+            logTime: (categoryId, topicId, subTopicId, minutes) => {
+                set((state) => {
+                    const newCategories = state.categories.map((category) => {
+                        if (category.id !== categoryId) return category;
+
+                        // let categoryTimeAdded = false; // Removed unused
+                        const newTopics = category.topics.map((topic) => {
+                            if (topic.id !== topicId) return topic;
+
+                            const newSubtopics = topic.subtopics.map((sub) =>
+                                sub.id === subTopicId
+                                    ? { ...sub, timeSpent: (sub.timeSpent || 0) + minutes }
+                                    : sub
+                            );
+
+                            return {
+                                ...topic,
+                                subtopics: newSubtopics,
+                                totalTimeSpent: (topic.totalTimeSpent || 0) + minutes
+                            };
+                        });
+
+                        return {
+                            ...category,
+                            topics: newTopics,
+                            totalTimeSpent: (category.totalTimeSpent || 0) + minutes
+                        };
+                    });
+
+                    // Also update global user stats
+                    return {
+                        categories: newCategories,
+                        userProgress: {
+                            ...state.userProgress,
+                            minutesLearnedToday: state.userProgress.minutesLearnedToday + minutes
+                        }
+                    };
+                });
+            },
+
+            createQuickNote: (topicInput) => {
+                const state = get();
+                const quickNotesId = "quick-notes-category";
+
+                let category = state.categories.find(c => c.id === quickNotesId);
+                let newCategories = [...state.categories];
+
+                if (!category) {
+                    category = {
+                        id: quickNotesId,
+                        title: "Quick Notes",
+                        icon: "BookOpen",
+                        totalProgress: 0,
+                        topics: [],
+                        motivationalQuote: "Capture your ideas quickly."
+                    };
+                    newCategories.push(category);
+                }
+
+                const timestamp = Date.now();
+                const topicId = `quick-topic-${timestamp}`;
+                const subTopicId = `quick-lesson-${timestamp}`;
+
+                const newTopic: any = {
+                    id: topicId,
+                    title: topicInput,
+                    description: "Quick AI generated notes",
+                    progress: 0,
+                    estimatedTime: "5 min",
+                    subtopics: [
+                        {
+                            id: subTopicId,
+                            title: "Notes",
+                            type: 'explanation',
+                            isCompleted: false,
+                            estimatedMinutes: 5,
+                            description: "AI Generated Notes"
+                        }
+                    ]
+                };
+
+                // Update category with new topic
+                newCategories = newCategories.map(c => {
+                    if (c.id === quickNotesId) {
+                        return { ...c, topics: [newTopic, ...c.topics] };
+                    }
+                    return c;
+                });
+
+                // OPTIMIZATION: Pre-cache the lesson content to prevent heavy AI generation on load
+                // This satisfies "reduce credits of ai" request
+                const simpleContent = `# ${topicInput}\n\n## Quick Notes\n- [ ] Write your key takeaways here...\n- [ ] \n\n> "Simplicity is the ultimate sophistication."`;
+
+                const currentCache = state.lessonCache || {};
+                set({
+                    categories: newCategories,
+                    lessonCache: {
+                        ...currentCache,
+                        [subTopicId]: {
+                            topicId: topicId,
+                            markdown: simpleContent,
+                            videoId: '',
+                            generatedAt: Date.now()
+                        }
+                    }
+                });
+
+                return { categoryId: quickNotesId, topicId, subTopicId };
+            },
+
+
+            upgradeCategory: async (categoryId) => {
+                const state = get();
+                const category = state.categories.find(c => c.id === categoryId);
+                if (!category) return;
+
+                const currentLevel = category.level || 'beginner';
+                let nextLevel: 'intermediate' | 'advanced';
+
+                if (currentLevel === 'beginner') nextLevel = 'intermediate';
+                else if (currentLevel === 'intermediate') nextLevel = 'advanced';
+                else return; // Already advanced
+
+                console.log(`🚀 Upgrading category ${category.title} to ${nextLevel}`);
+
+                try {
+                    const newTopics = await generateTopicsForLevel(category.title, nextLevel);
+
+                    // Assign unique IDs to avoid collision
+                    const stampedTopics = newTopics.map(t => ({
+                        ...t,
+                        id: `${t.id}-${Date.now()}`
+                    }));
+
+                    set((state) => ({
+                        categories: state.categories.map(c =>
+                            c.id === categoryId
+                                ? { ...c, topics: [...c.topics, ...stampedTopics], level: nextLevel }
+                                : c
+                        )
+                    }));
+                } catch (error) {
+                    console.error("Failed to upgrade category:", error);
+                }
             },
 
             updateLearningTime: (minutes) => {
@@ -428,11 +590,70 @@ export const useAppStore = create<AppState>()(
                 set((state) => ({
                     languagePreference: { ...state.languagePreference, ...preference }
                 }));
-            }
+            },
+            openSetupCompanion: (provider) => set({ isSetupCompanionOpen: true, setupCompanionProvider: provider || null }),
+            closeSetupCompanion: () => set({ isSetupCompanionOpen: false, setupCompanionProvider: null }),
         }),
         {
             name: 'learning-app-storage',
             storage: createJSONStorage(() => localStorage),
+            version: 6,
+            migrate: (persistedState: any, version: number) => {
+                let state = persistedState as AppState;
+                let newLayout = state.layoutConfig || DEFAULT_LAYOUT;
+
+                // Migration for version < 5 (existing logic if any, but simplified here)
+                if (version < 5) {
+                    newLayout = DEFAULT_LAYOUT;
+                }
+
+                // Force migration from OpenAI to Groq if detected (due to CORS block)
+                // This ensures existing users with 'openai' are switched to 'groq'
+                let currentAiSettings = state.aiSettings || { provider: 'groq', apiKey: '', model: 'llama-3.1-70b-versatile' };
+                if (currentAiSettings.provider === 'openai') {
+                    currentAiSettings = { ...currentAiSettings, provider: 'groq', model: 'llama-3.1-70b-versatile' };
+                }
+
+                return {
+                    ...state,
+                    layoutConfig: newLayout,
+                    aiSettings: currentAiSettings
+                };
+            },
+            onRehydrateStorage: () => (state) => {
+                // MIGRATION: Ensure 'quick_note' is in widgets if it's missing (for existing users)
+                if (state && state.layoutConfig) {
+                    let newWidgets = [...state.layoutConfig.widgets];
+                    let changed = false;
+
+                    // 1. Add quick_note if missing
+                    if (!newWidgets.includes('quick_note')) {
+                        const welcomeIdx = newWidgets.indexOf('welcome');
+                        if (welcomeIdx !== -1) {
+                            newWidgets.splice(welcomeIdx + 1, 0, 'quick_note');
+                        } else {
+                            newWidgets.unshift('quick_note');
+                        }
+                        changed = true;
+                    }
+
+                    // 2. Add mind_map if missing
+                    if (!newWidgets.includes('mind_map')) {
+                        const quickNoteIdx = newWidgets.indexOf('quick_note');
+                        if (quickNoteIdx !== -1) {
+                            newWidgets.splice(quickNoteIdx + 1, 0, 'mind_map');
+                        } else {
+                            newWidgets.push('mind_map');
+                        }
+                        changed = true;
+                    }
+
+                    if (changed) {
+                        state.setLayoutConfig({ ...state.layoutConfig, widgets: newWidgets });
+                    }
+                }
+            }
         }
     )
 );
+

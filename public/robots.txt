@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /private
+Disallow: /api/*
+
+# Optimization
+Crawl-delay: 2
+
+Sitemap: https://rodemapx.online/sitemap.xml
