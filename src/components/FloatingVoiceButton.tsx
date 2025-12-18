@@ -19,30 +19,31 @@ export function FloatingVoiceButton({
     const [clickTimer, setClickTimer] = useState<number | null>(null);
     const [currentVoiceState, setCurrentVoiceState] = useState<string>('idle');
     const [isCentered, setIsCentered] = useState(false);
+    const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
 
-    // Auto-center when active state changes (optional, keeps previous behavior too?)
-    // Actually, user wants it centered on CLICK. So let's rely on handleSingleClick.
-    // But we might want to keep the "listening" auto-center too?
-    // User said "come center when it is clicked". Let's stick to that for now.
-    // If they want it to auto-center on voice, we can add that back.
-    // For now, let's just make sure opening it centers it.
-
-    // Sync with voice state if desired (user didn't explicitly ask to REMOVE this, but "clicked" implies open)
+    // Detect mobile viewport changes
     useEffect(() => {
-        if (currentVoiceState === 'listening' || currentVoiceState === 'processing') {
+        const handleResize = () => {
+            setIsMobile(window.innerWidth < 768);
+        };
+        window.addEventListener('resize', handleResize);
+        return () => window.removeEventListener('resize', handleResize);
+    }, []);
+
+    // Auto-center when active on desktop
+    useEffect(() => {
+        if (!isMobile && (currentVoiceState === 'listening' || currentVoiceState === 'processing')) {
             setIsCentered(true);
         }
-    }, [currentVoiceState]);
+    }, [currentVoiceState, isMobile]);
 
-    // Handle mouse movement when in drag mode
+    // Desktop drag functionality
     useEffect(() => {
-        if (!isDragMode) return;
+        if (!isDragMode || isMobile) return;
 
         const handleMouseMove = (e: MouseEvent) => {
-            // ... (keep existing drag logic)
-            const isMobile = window.innerWidth < 768;
-            const buttonWidth = isOpen && !isMinimized ? (isMobile ? window.innerWidth * 0.9 : 450) : 80;
-            const buttonHeight = isOpen && !isMinimized ? (isMobile ? window.innerHeight * 0.8 : 600) : 80;
+            const buttonWidth = isOpen && !isMinimized ? 450 : 80;
+            const buttonHeight = isOpen && !isMinimized ? 600 : 80;
 
             const newX = e.clientX - buttonWidth / 2;
             const newY = e.clientY - buttonHeight / 2;
@@ -55,7 +56,7 @@ export function FloatingVoiceButton({
                 y: Math.max(0, Math.min(newY, maxY))
             });
         };
-        // ... (keep existing listeners)
+
         const handleClick = () => {
             setIsDragMode(false);
         };
@@ -67,13 +68,12 @@ export function FloatingVoiceButton({
             window.removeEventListener('mousemove', handleMouseMove);
             window.removeEventListener('mousedown', handleClick);
         };
-    }, [isDragMode, isOpen, isMinimized]); // Removed explicit position dependency to avoid loop
+    }, [isDragMode, isOpen, isMinimized, isMobile]);
 
-    // ... (keep existing handlers)
     const handleDoubleClick = (e: React.MouseEvent) => {
-        // Allow dragging even if centered - this breaks the center lock
-        if (isCentered) setIsCentered(false);
+        if (isMobile) return; // No drag on mobile
 
+        if (isCentered) setIsCentered(false);
         e.preventDefault();
         e.stopPropagation();
         if (clickTimer) {
@@ -92,14 +92,75 @@ export function FloatingVoiceButton({
         }
         const timer = setTimeout(() => {
             setIsOpen(true);
-            setIsCentered(true); // Center when opening
+            if (!isMobile) setIsCentered(true);
             setClickTimer(null);
         }, 250);
         setClickTimer(timer);
     };
 
+    // MOBILE VERSION - Bottom Sheet
+    if (isMobile) {
+        if (!isOpen) {
+            return (
+                <div className="fixed bottom-6 right-6 z-50">
+                    <Button
+                        onClick={() => setIsOpen(true)}
+                        className="h-16 w-16 rounded-full bg-gradient-to-br from-purple-500 to-blue-500 hover:from-purple-600 hover:to-blue-600 shadow-2xl hover:shadow-purple-500/50 transition-all duration-300 hover:scale-110 group"
+                    >
+                        <Mic className="h-8 w-8 text-white group-hover:scale-110 transition-transform" />
+                    </Button>
+                </div>
+            );
+        }
+
+        return (
+            <>
+                {/* Backdrop */}
+                <div
+                    className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 animate-in fade-in duration-300"
+                    onClick={() => setIsOpen(false)}
+                />
+
+                {/* Bottom Sheet */}
+                <div className="fixed inset-x-0 bottom-0 z-50 animate-in slide-in-from-bottom duration-500">
+                    <div className="bg-card border-t-2 border-primary/50 rounded-t-3xl shadow-2xl max-h-[90vh] flex flex-col">
+                        {/* Handle Bar */}
+                        <div className="flex justify-center py-3 border-b border-white/10">
+                            <div className="w-12 h-1.5 bg-gray-400 rounded-full" />
+                        </div>
+
+                        {/* Header */}
+                        <div className="flex items-center justify-between px-4 py-3 border-b border-white/10 bg-gradient-to-r from-purple-500/10 to-blue-500/10">
+                            <div className="flex items-center gap-2">
+                                <div className="w-2 h-2 rounded-full bg-green-400 animate-pulse" />
+                                <span className="text-sm font-medium text-white">AI Voice Tutor</span>
+                            </div>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setIsOpen(false)}
+                                className="h-8 w-8 p-0"
+                            >
+                                <X className="h-5 w-5" />
+                            </Button>
+                        </div>
+
+                        {/* Voice Assistant Content */}
+                        <div className="flex-1 overflow-hidden">
+                            <VoiceAssistant
+                                topicTitle={topicTitle}
+                                autoGreeting={true}
+                                onStateChange={setCurrentVoiceState}
+                            />
+                        </div>
+                    </div>
+                </div>
+            </>
+        );
+    }
+
+    // DESKTOP VERSION - Floating Window (unchanged)
     if (!isOpen) {
-        // ... (keep existing minimized button)
         return (
             <div
                 className={`fixed z-50 ${isDragMode ? 'cursor-move' : 'cursor-pointer'}`}
@@ -121,7 +182,6 @@ export function FloatingVoiceButton({
     }
 
     if (isMinimized) {
-        // ... (keep minimized bar)
         return (
             <div
                 className={`fixed z-50 ${isDragMode ? 'cursor-move' : ''}`}
@@ -165,7 +225,7 @@ export function FloatingVoiceButton({
 
     return (
         <div
-            className={`fixed z-50 w-[90vw] md:w-[450px] h-[80vh] md:h-[600px] rounded-lg shadow-2xl overflow-hidden 
+            className={`fixed z-50 w-[450px] h-[600px] rounded-lg shadow-2xl overflow-hidden 
                 ${isDragMode ? 'border-4 border-yellow-400' : isCentered ? 'border-4 border-indigo-500/50 shadow-[0_0_50px_rgba(79,70,229,0.3)]' : 'border-2 border-primary/50'} 
                 bg-card ${isDragMode ? 'cursor-move' : ''}
                 transition-all duration-700 ease-in-out`}

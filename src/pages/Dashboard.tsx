@@ -2,12 +2,20 @@ import { useAppStore, type WidgetType } from "@/store/useAppStore";
 import { QuickNoteWidget, MindMapWidget, WelcomeWidget, DailyGoalWidget, CoursesWidget, BadgesWidget, ActionsWidget, MotivationalWidget, MyLearningsWidget } from "@/components/DashboardWidgets";
 import { DashboardAssistant } from "@/components/DashboardAssistant";
 import { SEO } from "@/components/SEO";
-import { LayoutDashboard } from "lucide-react";
+import { LayoutDashboard, Zap, Target, Award, TrendingUp } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CreateCourseDialog } from "@/components/CreateCourseDialog";
+import { useState, useEffect } from "react";
 
 export default function Dashboard() {
-    const { categories, layoutConfig, user } = useAppStore();
+    const { categories, layoutConfig, user, userProgress } = useAppStore();
+    const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
+
+    useEffect(() => {
+        const handleResize = () => setIsMobile(window.innerWidth < 768);
+        window.addEventListener('resize', handleResize);
+        return () => window.removeEventListener('resize', handleResize);
+    }, []);
 
     // Map widget strings to components
     const renderWidget = (type: WidgetType) => {
@@ -25,7 +33,7 @@ export default function Dashboard() {
         }
     };
 
-    // Compact Grid Layout Logic
+    // Desktop grid layout logic
     const getWidgetSpan = (type: WidgetType) => {
         switch (type) {
             case 'welcome': return "col-span-full xl:col-span-2";
@@ -39,6 +47,11 @@ export default function Dashboard() {
             default: return "col-span-full";
         }
     };
+
+    // Calculate stats for mobile hero
+    const totalTopics = categories.reduce((acc, cat) => acc + cat.topics.length, 0);
+    const completedTopics = Object.values(userProgress).filter(p => p.completed).length;
+    const overallProgress = totalTopics > 0 ? Math.round((completedTopics / totalTopics) * 100) : 0;
 
     if (categories.length === 0) {
         return (
@@ -71,9 +84,122 @@ export default function Dashboard() {
         );
     }
 
+    // MOBILE VERSION - App-like design
+    if (isMobile) {
+        return (
+            <div className="min-h-screen bg-gradient-to-b from-[#020617] via-[#0f172a] to-[#020617] pb-24">
+                <SEO title="Dashboard" />
+
+                {/* Mobile Hero Section */}
+                <div className="relative overflow-hidden">
+                    {/* Gradient Background */}
+                    <div className="absolute inset-0 bg-gradient-to-br from-purple-600/20 via-blue-600/20 to-indigo-600/20" />
+                    <div className="absolute top-0 right-0 w-64 h-64 bg-purple-500/30 rounded-full blur-3xl" />
+
+                    <div className="relative px-4 pt-8 pb-6 space-y-4">
+                        {/* Welcome Text */}
+                        <div className="space-y-1">
+                            <p className="text-sm text-gray-400">Good Morning 👋</p>
+                            <h1 className="text-3xl font-bold text-white">
+                                {user?.displayName?.split(' ')[0] || 'Learner'}
+                            </h1>
+                        </div>
+
+                        {/* Stats Cards - Horizontal Scroll */}
+                        <div className="flex gap-3 overflow-x-auto pb-2 scrollbar-hide snap-x snap-mandatory">
+                            {/* Progress Card */}
+                            <div className="min-w-[140px] bg-gradient-to-br from-purple-500/20 to-blue-500/20 backdrop-blur-sm border border-white/10 rounded-2xl p-4 snap-start">
+                                <div className="flex items-center gap-2 mb-2">
+                                    <TrendingUp className="w-4 h-4 text-purple-400" />
+                                    <span className="text-xs text-gray-400">Progress</span>
+                                </div>
+                                <p className="text-2xl font-bold text-white">{overallProgress}%</p>
+                            </div>
+
+                            {/* Courses Card */}
+                            <div className="min-w-[140px] bg-gradient-to-br from-blue-500/20 to-cyan-500/20 backdrop-blur-sm border border-white/10 rounded-2xl p-4 snap-start">
+                                <div className="flex items-center gap-2 mb-2">
+                                    <Target className="w-4 h-4 text-blue-400" />
+                                    <span className="text-xs text-gray-400">Roadmaps</span>
+                                </div>
+                                <p className="text-2xl font-bold text-white">{categories.length}</p>
+                            </div>
+
+                            {/* Topics Card */}
+                            <div className="min-w-[140px] bg-gradient-to-br from-green-500/20 to-emerald-500/20 backdrop-blur-sm border border-white/10 rounded-2xl p-4 snap-start">
+                                <div className="flex items-center gap-2 mb-2">
+                                    <Zap className="w-4 h-4 text-green-400" />
+                                    <span className="text-xs text-gray-400">Topics</span>
+                                </div>
+                                <p className="text-2xl font-bold text-white">{totalTopics}</p>
+                            </div>
+
+                            {/* Completed Card */}
+                            <div className="min-w-[140px] bg-gradient-to-br from-orange-500/20 to-red-500/20 backdrop-blur-sm border border-white/10 rounded-2xl p-4 snap-start">
+                                <div className="flex items-center gap-2 mb-2">
+                                    <Award className="w-4 h-4 text-orange-400" />
+                                    <span className="text-xs text-gray-400">Done</span>
+                                </div>
+                                <p className="text-2xl font-bold text-white">{completedTopics}</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                {/* Mobile Content Sections */}
+                <div className="px-4 space-y-6 mt-6">
+                    {/* Quick Actions */}
+                    <div className="space-y-3">
+                        <div className="flex items-center justify-between">
+                            <h2 className="text-lg font-semibold text-white">Quick Actions</h2>
+                        </div>
+                        <div className="grid grid-cols-2 gap-3">
+                            <CreateCourseDialog
+                                className="h-20 bg-gradient-to-br from-purple-500/20 to-blue-500/20 border border-white/10 hover:border-purple-500/50 rounded-2xl flex flex-col items-center justify-center gap-2 transition-all"
+                            />
+                            <button className="h-20 bg-gradient-to-br from-blue-500/20 to-cyan-500/20 border border-white/10 hover:border-blue-500/50 rounded-2xl flex flex-col items-center justify-center gap-2 transition-all">
+                                <Zap className="w-5 h-5 text-blue-400" />
+                                <span className="text-xs text-gray-300">Quick Note</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    {/* My Learnings - Mobile Optimized */}
+                    <div className="space-y-3">
+                        <div className="flex items-center justify-between">
+                            <h2 className="text-lg font-semibold text-white">My Learnings</h2>
+                            <span className="text-xs text-gray-400">{categories.length} roadmaps</span>
+                        </div>
+                        <MyLearningsWidget />
+                    </div>
+
+                    {/* Daily Quote */}
+                    <div className="space-y-3">
+                        <h2 className="text-lg font-semibold text-white">Daily Inspiration</h2>
+                        <MotivationalWidget />
+                    </div>
+
+                    {/* Other Widgets */}
+                    <div className="space-y-4">
+                        {layoutConfig.widgets
+                            .filter(w => !['my_learnings', 'motivation', 'welcome'].includes(w))
+                            .map((widgetType) => (
+                                <div key={widgetType} className="animate-in fade-in slide-in-from-bottom-4 duration-500">
+                                    {renderWidget(widgetType)}
+                                </div>
+                            ))}
+                    </div>
+                </div>
+
+                <DashboardAssistant />
+            </div>
+        );
+    }
+
+    // DESKTOP VERSION - Keep existing grid layout
     return (
         <div className="min-h-screen bg-[#020617] p-4 md:p-8 pt-6 pb-24 md:pb-12 relative overflow-hidden">
-            {/* Subtle background glow - intensified for dark bg */}
+            {/* Subtle background glow */}
             <div className="absolute top-0 right-0 w-[600px] h-[600px] bg-indigo-500/10 rounded-full blur-[140px] -z-10 animate-pulse" />
             <div className="absolute bottom-0 left-0 w-[600px] h-[600px] bg-purple-500/10 rounded-full blur-[140px] -z-10" />
 
@@ -98,21 +224,16 @@ export default function Dashboard() {
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-8">
                     {layoutConfig.widgets.map((widgetType, index) => (
                         <div
-                            key={widgetType}
+                            key={`${widgetType}-${index}`}
                             className={cn(
-                                "animate-in fade-in slide-in-from-bottom-8 duration-700 fill-mode-backwards",
+                                "animate-in fade-in slide-in-from-bottom-4 duration-500",
                                 getWidgetSpan(widgetType)
                             )}
-                            style={{ animationDelay: `${index * 100}ms`, animationFillMode: 'both' }}
+                            style={{ animationDelay: `${index * 50}ms` }}
                         >
                             {renderWidget(widgetType)}
                         </div>
                     ))}
-                </div>
-
-                <div className="flex justify-center pt-12 items-center gap-2 text-[10px] text-slate-500 font-bold uppercase tracking-[0.2em] opacity-80">
-                    <span className="w-1 h-1 rounded-full bg-green-500 animate-pulse" />
-                    Neural Hub Active • Real-time Sync
                 </div>
             </div>
 

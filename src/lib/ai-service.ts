@@ -175,11 +175,7 @@ export async function generateWithFallback(
     throw new Error("Groq API key missing");
   };
 
-  // Helper to try Hugging Face
-  const tryHuggingFace = async () => {
-    console.log(`🤗 Attempting Hugging Face (Client-side)...`);
-    return await generateWithHuggingFace(prompt, huggingfaceKey, preferredModel);
-  };
+
 
   // Helper to try OpenAI
   const tryOpenAI = async () => {
@@ -196,46 +192,43 @@ export async function generateWithFallback(
       try {
         return await tryGroq();
       } catch (e: any) {
-        console.warn(`Groq preferred failed: ${e.message}, falling back...`);
+        console.warn(`Groq preferred failed: ${e.message}, falling back to OpenAI...`);
+        // Fallback to OpenAI if Groq fails
+        if (openaiKey) {
+          return await tryOpenAI();
+        }
       }
     }
 
-    // 2. If OpenAI is preferred, try OpenAI FIRST
+    // 2. If OpenAI is preferred, use OpenAI directly with GPT-4o-mini
     if (preferredProvider === 'openai') {
       try {
         return await tryOpenAI();
       } catch (e: any) {
-        console.warn(`OpenAI preferred failed: ${e.message}, falling back...`);
+        console.warn(`OpenAI failed: ${e.message}, falling back to Groq...`);
+        // Fallback to Groq if OpenAI fails
+        if (groqKey) {
+          return await tryGroq();
+        }
       }
     }
 
-    // 3. If Hugging Face is preferred OR others failed, try HF
-    // (Also works as primary for keyless, if no provider preference)
-    try {
-      return await tryHuggingFace();
-    } catch (e: any) {
-      console.warn(`Hugging Face attempt failed: ${e.message}`);
-    }
-
-    // Fallback Cascade if primary choice failed
-
-    // If we haven't tried Groq yet (provider wasn't groq), try it now
-    if (preferredProvider !== 'groq' && groqKey) {
-      try {
-        return await tryGroq();
-      } catch (e) { console.warn('Groq fallback failed'); }
-    }
-
-    // If we haven't tried OpenAI yet
-    if (preferredProvider !== 'openai' && openaiKey) {
+    // 3. Default: Try OpenAI first, then Groq
+    if (openaiKey) {
       try {
         return await tryOpenAI();
-      } catch (e) { console.warn('OpenAI fallback failed'); }
+      } catch (e: any) {
+        console.warn(`OpenAI fallback failed: ${e.message}`);
+      }
     }
 
-    // Last Resort: If we haven't tried HF yet (e.g. OpenAI failed and HF wasn't preferred)
-    // Actually we essentially tried HF in step 3 unless we skipped it? 
-    // Step 3 runs for everyone who reached it.
+    if (groqKey) {
+      try {
+        return await tryGroq();
+      } catch (e) {
+        console.warn('Groq fallback failed');
+      }
+    }
 
     throw new Error("All AI providers failed. Check your API keys in Settings.");
 

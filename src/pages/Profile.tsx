@@ -14,6 +14,7 @@ export const Profile = () => {
     // Local state for form inputs
     const [name, setName] = useState(user?.displayName || "");
     const [apiKey, setApiKey] = useState(aiSettings.apiKey || "");
+    const [groqKey, setGroqKey] = useState(aiSettings.groqApiKey || "");
     const [youtubeKey, setYoutubeKey] = useState(aiSettings.youtubeApiKey || "");
 
     // Save Handlers
@@ -27,6 +28,7 @@ export const Profile = () => {
         setAISettings({
             ...aiSettings,
             apiKey: apiKey,
+            groqApiKey: groqKey,
             youtubeApiKey: youtubeKey
         });
     };
@@ -83,6 +85,7 @@ export const Profile = () => {
                                         <SelectContent className="bg-black/90 border-white/10 text-white">
                                             <SelectItem value="openai">OpenAI (GPT-4o)</SelectItem>
                                             <SelectItem value="gemini">Gemini (Google)</SelectItem>
+                                            <SelectItem value="groq">Groq (Ultra-Fast)</SelectItem>
                                         </SelectContent>
                                     </Select>
                                 </div>
@@ -109,7 +112,26 @@ export const Profile = () => {
                                         <p className="text-[10px] text-gray-500">Unified API key for OpenAI or Gemini.</p>
                                     </div>
 
-
+                                    {/* Groq API Key Input */}
+                                    <div className="space-y-2 p-4 rounded-xl bg-white/5 border border-white/5 hover:border-orange-500/30 transition-colors">
+                                        <div className="flex justify-between items-center">
+                                            <Label className="flex items-center gap-2 text-orange-200">
+                                                Groq API Key
+                                                {aiSettings.groqApiKey ? <ShieldCheck className="w-3 h-3 text-green-400" /> : <ShieldAlert className="w-3 h-3 text-yellow-500" />}
+                                            </Label>
+                                            <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer" className="text-[10px] text-orange-300/70 hover:text-orange-300 flex items-center">
+                                                Get Key <ExternalLink className="w-3 h-3 ml-1" />
+                                            </a>
+                                        </div>
+                                        <Input
+                                            type="password"
+                                            value={groqKey}
+                                            onChange={(e) => setGroqKey(e.target.value)}
+                                            className="bg-black/50 border-white/10 focus-visible:ring-orange-500/50"
+                                            placeholder="gsk_..."
+                                        />
+                                        <p className="text-[10px] text-gray-500">Ultra-fast inference with Groq LPU.</p>
+                                    </div>
 
 
                                     {/* YouTube API Key Input */}
@@ -160,8 +182,16 @@ export const Profile = () => {
                                     <h4 className="text-xs font-semibold text-gray-400 uppercase tracking-widest">Active Keys</h4>
                                     <div className="flex flex-col gap-1">
                                         <div className={`text-xs flex justify-between ${aiSettings.apiKey ? 'text-green-300' : 'text-gray-600'}`}>
-                                            <span>AI Provider ({aiSettings.provider})</span>
+                                            <span>Primary AI ({aiSettings.provider})</span>
                                             <span>{aiSettings.apiKey ? 'CONNECTED' : 'MISSING'}</span>
+                                        </div>
+                                        <div className={`text-xs flex justify-between ${aiSettings.groqApiKey ? 'text-green-300' : 'text-gray-600'}`}>
+                                            <span>Groq (Fallback)</span>
+                                            <span>{aiSettings.groqApiKey ? 'CONNECTED' : 'MISSING'}</span>
+                                        </div>
+                                        <div className={`text-xs flex justify-between ${aiSettings.youtubeApiKey ? 'text-green-300' : 'text-gray-600'}`}>
+                                            <span>YouTube API</span>
+                                            <span>{aiSettings.youtubeApiKey ? 'CONNECTED' : 'MISSING'}</span>
                                         </div>
                                     </div>
                                 </div>
