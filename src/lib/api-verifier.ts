@@ -1,22 +1,6 @@
 
 
 
-// Verify Groq API Key
-export async function verifyGroqKey(apiKey: string): Promise<boolean> {
-    if (!apiKey.startsWith("gsk_")) return false;
-    try {
-        const response = await fetch("https://api.groq.com/openai/v1/models", {
-            headers: {
-                "Authorization": `Bearer ${apiKey}`,
-                "Content-Type": "application/json"
-            }
-        });
-        return response.ok;
-    } catch (e) {
-        console.error("Groq Verification Failed", e);
-        return false;
-    }
-}
 
 // Verify OpenAI API Key
 export async function verifyOpenAIKey(apiKey: string): Promise<boolean> {

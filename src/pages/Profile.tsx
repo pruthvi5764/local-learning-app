@@ -6,18 +6,14 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { User, Settings, Zap, ShieldCheck, ShieldAlert, Cpu, ExternalLink, Info } from "lucide-react";
-import {
-    Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger
-} from "@/components/ui/dialog";
+import { User, Settings, Zap, ShieldCheck, ShieldAlert, Cpu, ExternalLink } from "lucide-react";
 
 export const Profile = () => {
     const { user, setUser, aiSettings, setAISettings } = useAppStore();
 
     // Local state for form inputs
     const [name, setName] = useState(user?.displayName || "");
-    const [openAIKey, setOpenAIKey] = useState(aiSettings.openaiApiKey || "");
-    const [groqKey, setGroqKey] = useState(aiSettings.groqApiKey || "");
+    const [apiKey, setApiKey] = useState(aiSettings.apiKey || "");
     const [youtubeKey, setYoutubeKey] = useState(aiSettings.youtubeApiKey || "");
 
     // Save Handlers
@@ -30,10 +26,8 @@ export const Profile = () => {
     const handleSaveAISettings = () => {
         setAISettings({
             ...aiSettings,
-            openaiApiKey: openAIKey,
-            groqApiKey: groqKey,
-            youtubeApiKey: youtubeKey,
-            apiKey: openAIKey || groqKey || "", // Fallback sync
+            apiKey: apiKey,
+            youtubeApiKey: youtubeKey
         });
     };
 
@@ -88,7 +82,6 @@ export const Profile = () => {
                                         </SelectTrigger>
                                         <SelectContent className="bg-black/90 border-white/10 text-white">
                                             <SelectItem value="openai">OpenAI (GPT-4o)</SelectItem>
-                                            <SelectItem value="groq">Groq (Llama 3.1 70B)</SelectItem>
                                             <SelectItem value="gemini">Gemini (Google)</SelectItem>
                                         </SelectContent>
                                     </Select>
@@ -99,8 +92,8 @@ export const Profile = () => {
                                     <div className="space-y-2 p-4 rounded-xl bg-white/5 border border-white/5 hover:border-indigo-500/30 transition-colors">
                                         <div className="flex justify-between items-center">
                                             <Label className="flex items-center gap-2 text-indigo-200">
-                                                OpenAI API Key
-                                                {aiSettings.openaiApiKey ? <ShieldCheck className="w-3 h-3 text-green-400" /> : <ShieldAlert className="w-3 h-3 text-yellow-500" />}
+                                                AI API Key
+                                                {aiSettings.apiKey ? <ShieldCheck className="w-3 h-3 text-green-400" /> : <ShieldAlert className="w-3 h-3 text-yellow-500" />}
                                             </Label>
                                             <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer" className="text-[10px] text-indigo-300/70 hover:text-indigo-300 flex items-center">
                                                 Get Key <ExternalLink className="w-3 h-3 ml-1" />
@@ -108,56 +101,16 @@ export const Profile = () => {
                                         </div>
                                         <Input
                                             type="password"
-                                            value={openAIKey}
-                                            onChange={(e) => setOpenAIKey(e.target.value)}
+                                            value={apiKey}
+                                            onChange={(e) => setApiKey(e.target.value)}
                                             className="bg-black/50 border-white/10 focus-visible:ring-indigo-500/50"
-                                            placeholder="sk-..."
+                                            placeholder="sk-... or AIzaSy..."
                                         />
-                                        <p className="text-[10px] text-gray-500">Primary robust model (GPT-4o).</p>
+                                        <p className="text-[10px] text-gray-500">Unified API key for OpenAI or Gemini.</p>
                                     </div>
 
-                                    {/* Groq Input */}
-                                    <div className="space-y-2 p-4 rounded-xl bg-white/5 border border-white/5 hover:border-orange-500/30 transition-colors">
-                                        <div className="flex justify-between items-center">
-                                            <Label className="flex items-center gap-2 text-orange-200">
-                                                Groq API Key
-                                                {aiSettings.groqApiKey ? <ShieldCheck className="w-3 h-3 text-green-400" /> : <ShieldAlert className="w-3 h-3 text-yellow-500" />}
-                                            </Label>
-                                            <Dialog>
-                                                <DialogTrigger asChild>
-                                                    <Button variant="ghost" size="sm" className="h-5 px-2 text-[10px] text-orange-300/70 hover:text-orange-300">
-                                                        Is this free? <Info className="w-3 h-3 ml-1" />
-                                                    </Button>
-                                                </DialogTrigger>
-                                                <DialogContent className="bg-black/90 border-white/10 text-gray-100">
-                                                    <DialogHeader>
-                                                        <DialogTitle>Is Groq Free?</DialogTitle>
-                                                        <DialogDescription className="text-gray-400 pt-2">
-                                                            <p className="mb-2"><strong>Yes!</strong> As of late 2024, Groq offers a very generous free tier for developers.</p>
-                                                            <ul className="list-disc pl-4 space-y-1 text-sm text-gray-300">
-                                                                <li>Extremely fast inference speeds (LPU technology).</li>
-                                                                <li>High rate limits compared to other free tiers.</li>
-                                                                <li>Perfect fallback if your OpenAI quota runs out.</li>
-                                                            </ul>
-                                                            <div className="mt-4 pt-4 border-t border-white/10">
-                                                                <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer" className="flex items-center text-indigo-400 hover:underline text-sm">
-                                                                    Get a Free Key Here <ExternalLink className="w-3 h-3 ml-1" />
-                                                                </a>
-                                                            </div>
-                                                        </DialogDescription>
-                                                    </DialogHeader>
-                                                </DialogContent>
-                                            </Dialog>
-                                        </div>
-                                        <Input
-                                            type="password"
-                                            value={groqKey}
-                                            onChange={(e) => setGroqKey(e.target.value)}
-                                            className="bg-black/50 border-white/10 focus-visible:ring-orange-500/50"
-                                            placeholder="gsk-..."
-                                        />
-                                        <p className="text-[10px] text-gray-500">Super fast & great free tier backup.</p>
-                                    </div>
+
+
 
                                     {/* YouTube API Key Input */}
                                     <div className="space-y-2 p-4 rounded-xl bg-white/5 border border-white/5 hover:border-red-500/30 transition-colors md:col-span-2">
@@ -199,20 +152,16 @@ export const Profile = () => {
                                     <div className="w-2 h-2 rounded-full bg-green-400 animate-pulse" />
                                     <div>
                                         <p className="text-sm font-medium text-green-200">Smart Fallback Active</p>
-                                        <p className="text-xs text-green-200/60">System will auto-switch to Groq if OpenAI limits are hit.</p>
+                                        <p className="text-xs text-green-200/60">System will auto-switch between OpenAI and Gemini for stability.</p>
                                     </div>
                                 </div>
 
                                 <div className="space-y-2">
                                     <h4 className="text-xs font-semibold text-gray-400 uppercase tracking-widest">Active Keys</h4>
                                     <div className="flex flex-col gap-1">
-                                        <div className={`text-xs flex justify-between ${aiSettings.openaiApiKey ? 'text-green-300' : 'text-gray-600'}`}>
-                                            <span>OpenAI</span>
-                                            <span>{aiSettings.openaiApiKey ? 'CONNECTED' : 'MISSING'}</span>
-                                        </div>
-                                        <div className={`text-xs flex justify-between ${aiSettings.groqApiKey ? 'text-green-300' : 'text-gray-600'}`}>
-                                            <span>Groq</span>
-                                            <span>{aiSettings.groqApiKey ? 'CONNECTED' : 'MISSING'}</span>
+                                        <div className={`text-xs flex justify-between ${aiSettings.apiKey ? 'text-green-300' : 'text-gray-600'}`}>
+                                            <span>AI Provider ({aiSettings.provider})</span>
+                                            <span>{aiSettings.apiKey ? 'CONNECTED' : 'MISSING'}</span>
                                         </div>
                                     </div>
                                 </div>

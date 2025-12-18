@@ -13,6 +13,7 @@ import Profile from "./pages/Profile";
 import GroupHub from "./pages/GroupHub";
 import CommunityFeed from "./pages/CommunityFeed";
 import NexusHubPage from "./pages/NexusHubPage";
+import CourseLibrary from "./pages/CourseLibrary";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 
 import { Analytics } from "@vercel/analytics/react";
@@ -57,6 +58,7 @@ function App() {
             <Route path="/groups" element={<GroupHub />} />
             <Route path="/feed" element={<CommunityFeed />} />
             <Route path="/nexus" element={<NexusHubPage />} />
+            <Route path="/library" element={<CourseLibrary />} />
             <Route path="/global-corner" element={<CommunityFeed />} />
           </Route>
 

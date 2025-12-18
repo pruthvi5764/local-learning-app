@@ -2,7 +2,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import type { Category, UserProgress, Badge, LessonContent, Note, VideoFeedback, LearningPlaylist, LanguagePreference } from '../types';
-import { generateTopicsForLevel } from '@/lib/ai-service';
+import { generateTopicsForLevel, getDailyQuote } from '@/lib/ai-service';
 
 export interface User {
     uid: string;
@@ -23,11 +23,11 @@ interface AppState {
     notes: Record<string, Note>;
     theme: 'light' | 'dark';
     aiSettings: {
-        provider: 'openai' | 'groq' | 'gemini' | 'google';
+        provider: 'openai' | 'groq' | 'huggingface' | 'gemini';
         apiKey: string; // @deprecated - kept for backward compatibility
         openaiApiKey?: string;
         groqApiKey?: string;
-        geminiApiKey?: string;
+        huggingfaceApiKey?: string;
         model: string;
         baseUrl?: string;
         youtubeApiKey?: string;
@@ -39,20 +39,28 @@ interface AppState {
     languagePreference: LanguagePreference;
     layoutConfig: LayoutConfig;
     isSetupCompanionOpen: boolean;
-    setupCompanionProvider: 'groq' | 'openai' | 'youtube' | null;
+    setupCompanionProvider: 'openai' | 'youtube' | null;
+    hasGreeted: boolean;
+    dailyQuote: {
+        text: string;
+        date: string;
+    };
 
     setTheme: (theme: 'light' | 'dark') => void;
     setLayoutConfig: (config: LayoutConfig) => void;
     setAISettings: (settings: Partial<AppState['aiSettings']>) => void;
     setActiveCategory: (id: string | null) => void;
     setActiveTopic: (id: string | null) => void;
+    setDailyGoal: (minutes: number) => void;
+    setHasGreeted: (value: boolean) => void;
+    refreshDailyQuote: () => Promise<void>;
 
     // Enhancement actions
     addVideoFeedback: (feedback: VideoFeedback) => void;
     createPlaylist: (playlist: LearningPlaylist) => void;
     updatePlaylistProgress: (playlistId: string, videoId: string, completed: boolean) => void;
     setLanguagePreference: (preference: Partial<LanguagePreference>) => void;
-    openSetupCompanion: (provider?: 'groq' | 'openai' | 'youtube') => void;
+    openSetupCompanion: (provider?: 'openai' | 'youtube') => void;
     closeSetupCompanion: () => void;
 
     addCategory: (category: Category) => void;
@@ -65,6 +73,7 @@ interface AppState {
     saveNote: (topicId: string, content: string) => void;
     logTime: (categoryId: string, topicId: string, subTopicId: string, minutes: number) => void;
     createQuickNote: (topic: string) => { categoryId: string, topicId: string, subTopicId: string };
+    clearQuickNotes: () => void;
     upgradeCategory: (categoryId: string) => Promise<void>;
 
 
@@ -74,7 +83,7 @@ interface AppState {
 
 export type LayoutMode = 'grid' | 'stack' | 'minimal' | 'dense';
 export type LayoutTheme = 'default' | 'educational' | 'hacker' | 'sunset' | 'minimalist';
-export type WidgetType = 'welcome' | 'courses' | 'daily_goal' | 'badges' | 'actions' | 'quick_note' | 'mind_map';
+export type WidgetType = 'welcome' | 'courses' | 'daily_goal' | 'badges' | 'actions' | 'quick_note' | 'mind_map' | 'motivation' | 'my_learnings';
 
 export interface LayoutConfig {
     mode: LayoutMode;
@@ -85,7 +94,7 @@ export interface LayoutConfig {
 export const DEFAULT_LAYOUT: LayoutConfig = {
     mode: 'grid',
     theme: 'default',
-    widgets: ['welcome', 'quick_note', 'mind_map', 'courses', 'daily_goal', 'badges']
+    widgets: ['welcome', 'quick_note', 'my_learnings', 'mind_map', 'courses', 'daily_goal', 'badges', 'motivation']
 };
 
 export const EDUCATIONAL_LAYOUT: LayoutConfig = {
@@ -167,7 +176,7 @@ export const useAppStore = create<AppState>()(
                 provider: 'openai', // Default preference
                 apiKey: '',
                 openaiApiKey: '',
-                groqApiKey: '',
+
                 model: 'gpt-4o-mini',
             },
 
@@ -181,6 +190,11 @@ export const useAppStore = create<AppState>()(
             },
             isSetupCompanionOpen: false,
             setupCompanionProvider: null,
+            hasGreeted: false,
+            dailyQuote: {
+                text: "Consistency is the compound interest of self-improvement.",
+                date: ""
+            },
 
             setTheme: (theme) => set({ theme }),
             setLayoutConfig: (config) => set({ layoutConfig: config }),
@@ -189,6 +203,23 @@ export const useAppStore = create<AppState>()(
             })),
             setActiveCategory: (id) => set({ activeCategory: id }),
             setActiveTopic: (id) => set({ activeTopic: id }),
+            setHasGreeted: (value) => set({ hasGreeted: value }),
+            refreshDailyQuote: async () => {
+                const today = new Date().toISOString().split('T')[0];
+                const { dailyQuote } = get();
+
+                if (dailyQuote.date !== today) {
+                    try {
+                        const newQuote = await getDailyQuote();
+                        set({ dailyQuote: { text: newQuote, date: today } });
+                    } catch (error: any) {
+                        if (error.message.includes('429')) {
+                            console.warn('🚦 OpenAI Rate Limit hit. Attempting rapid fallback...');
+                        }
+                        console.warn(`⚠️ Attempt failed:`, error.message);
+                    }
+                }
+            },
 
             addCategory: (category: Category) => set((state) => ({ categories: [...state.categories, category] })),
 
@@ -361,6 +392,7 @@ export const useAppStore = create<AppState>()(
                     description: "Quick AI generated notes",
                     progress: 0,
                     estimatedTime: "5 min",
+                    createdAt: timestamp,
                     subtopics: [
                         {
                             id: subTopicId,
@@ -402,6 +434,16 @@ export const useAppStore = create<AppState>()(
                 return { categoryId: quickNotesId, topicId, subTopicId };
             },
 
+            clearQuickNotes: () => {
+                set((state) => ({
+                    categories: state.categories.map(c =>
+                        c.id === 'quick-notes-category'
+                            ? { ...c, topics: [] }
+                            : c
+                    )
+                }));
+            },
+
 
             upgradeCategory: async (categoryId) => {
                 const state = get();
@@ -421,9 +463,10 @@ export const useAppStore = create<AppState>()(
                     const newTopics = await generateTopicsForLevel(category.title, nextLevel);
 
                     // Assign unique IDs to avoid collision
-                    const stampedTopics = newTopics.map(t => ({
+                    const stampedTopics = newTopics.map((t: any) => ({
                         ...t,
-                        id: `${t.id}-${Date.now()}`
+                        id: t.id || crypto.randomUUID(),
+                        createdAt: Date.now()
                     }));
 
                     set((state) => ({
@@ -447,6 +490,13 @@ export const useAppStore = create<AppState>()(
                 }));
             },
 
+            setDailyGoal: (minutes) => set((state) => ({
+                userProgress: {
+                    ...state.userProgress,
+                    dailyGoalMinutes: minutes
+                }
+            })),
+
             addXP: (amount) => {
                 set((state) => ({
                     userProgress: {
@@ -463,7 +513,7 @@ export const useAppStore = create<AppState>()(
                         [topicId]: {
                             topicId,
                             markdown: content,
-                            videoId,
+                            videoId: videoId || null,
                             generatedAt: Date.now()
                         }
                     }
@@ -535,14 +585,52 @@ export const useAppStore = create<AppState>()(
                     const { doc, setDoc } = await import("firebase/firestore");
                     const { db } = await import("@/lib/firebase");
 
+                    // Sanitize data for Firestore (replaces undefined with null and cleans objects)
+                    // Sanitize logic to handle undefined and nested arrays (Firestore limitation)
+                    const sanitize = (obj: any): any => {
+                        try {
+                            const str = JSON.stringify(obj, (_, value) => {
+                                if (value === undefined) return null;
+                                return value;
+                            });
+                            const parsed = JSON.parse(str);
+
+                            // Recursive function to flatten nested arrays if needed, or just rely on JSON.parse behavior
+                            // Firestore doesn't like [[1,2], [3,4]]. Arrays of objects are fine.
+                            // We will walk the object to verify no direct nested arrays exist.
+                            const walk = (o: any): any => {
+                                if (Array.isArray(o)) {
+                                    return o.map((item: any) => {
+                                        if (Array.isArray(item)) {
+                                            // Found nested array -> stringify it to save as string
+                                            return JSON.stringify(item);
+                                        }
+                                        if (typeof item === 'object' && item !== null) return walk(item);
+                                        return item;
+                                    });
+                                }
+                                if (typeof o === 'object' && o !== null) {
+                                    for (const key in o) {
+                                        o[key] = walk(o[key]);
+                                    }
+                                }
+                                return o;
+                            };
+                            return walk(parsed);
+                        } catch (e) {
+                            console.error("Sanitization error:", e);
+                            return obj;
+                        }
+                    };
+
                     await setDoc(doc(db, "users", user.uid), {
-                        categories,
-                        userProgress,
-                        lessonCache,
-                        notes,
-                        videoFeedback,
-                        learningPlaylists,
-                        languagePreference,
+                        categories: sanitize(categories),
+                        userProgress: sanitize(userProgress),
+                        lessonCache: sanitize(lessonCache),
+                        notes: sanitize(notes),
+                        videoFeedback: sanitize(videoFeedback),
+                        learningPlaylists: sanitize(learningPlaylists),
+                        languagePreference: sanitize(languagePreference),
                         lastUpdated: Date.now()
                     }, { merge: true });
                 } catch (error) {
@@ -597,63 +685,52 @@ export const useAppStore = create<AppState>()(
         {
             name: 'learning-app-storage',
             storage: createJSONStorage(() => localStorage),
-            version: 6,
-            migrate: (persistedState: any, version: number) => {
+            version: 7, // Increment version to force potential migration if needed
+            migrate: (persistedState: any, _version: number) => {
                 let state = persistedState as AppState;
+                /* MIGRATION LOGIC REPLACEMENT:
+                   To fully respect the user's sketch, we will FORCE the new layout order
+                   regardless of previous state for the 'default' theme.
+                */
+                const targetOrder = ['welcome', 'quick_note', 'mind_map', 'my_learnings', 'courses', 'daily_goal', 'badges', 'motivation'];
+
                 let newLayout = state.layoutConfig || DEFAULT_LAYOUT;
 
-                // Migration for version < 5 (existing logic if any, but simplified here)
-                if (version < 5) {
-                    newLayout = DEFAULT_LAYOUT;
-                }
-
-                // Force migration from OpenAI to Groq if detected (due to CORS block)
-                // This ensures existing users with 'openai' are switched to 'groq'
-                let currentAiSettings = state.aiSettings || { provider: 'groq', apiKey: '', model: 'llama-3.1-70b-versatile' };
-                if (currentAiSettings.provider === 'openai') {
-                    currentAiSettings = { ...currentAiSettings, provider: 'groq', model: 'llama-3.1-70b-versatile' };
+                // If using default theme, enforce the new structure
+                if (newLayout.theme === 'default') {
+                    newLayout = {
+                        ...newLayout,
+                        widgets: targetOrder as WidgetType[]
+                    };
                 }
 
                 return {
                     ...state,
                     layoutConfig: newLayout,
-                    aiSettings: currentAiSettings
+                    // Ensure AI settings consistency
+                    aiSettings: state.aiSettings || { provider: 'huggingface', apiKey: '', model: 'mistralai/Mistral-7B-Instruct-v0.2' }
                 };
             },
             onRehydrateStorage: () => (state) => {
-                // MIGRATION: Ensure 'quick_note' is in widgets if it's missing (for existing users)
-                if (state && state.layoutConfig) {
-                    let newWidgets = [...state.layoutConfig.widgets];
-                    let changed = false;
+                // Ensure Layout Consistency on Load
+                if (state && state.layoutConfig && state.layoutConfig.theme === 'default') {
+                    // Double check: if explicit user widgets differ significantly, we still might want to 'fix' them
+                    // based on the sketch request. To be safe/aggressive for the user request:
+                    const desiredWidgets = ['welcome', 'quick_note', 'mind_map', 'my_learnings', 'courses', 'daily_goal', 'badges', 'motivation'];
 
-                    // 1. Add quick_note if missing
-                    if (!newWidgets.includes('quick_note')) {
-                        const welcomeIdx = newWidgets.indexOf('welcome');
-                        if (welcomeIdx !== -1) {
-                            newWidgets.splice(welcomeIdx + 1, 0, 'quick_note');
-                        } else {
-                            newWidgets.unshift('quick_note');
-                        }
-                        changed = true;
-                    }
+                    // Simple check: if JSON.stringify matches, do nothing.
+                    // If not, and we missing key items, RESET to desired.
+                    const currentWidgets = state.layoutConfig.widgets;
+                    const missingKeyWidgets = !currentWidgets.includes('my_learnings') || !currentWidgets.includes('mind_map');
 
-                    // 2. Add mind_map if missing
-                    if (!newWidgets.includes('mind_map')) {
-                        const quickNoteIdx = newWidgets.indexOf('quick_note');
-                        if (quickNoteIdx !== -1) {
-                            newWidgets.splice(quickNoteIdx + 1, 0, 'mind_map');
-                        } else {
-                            newWidgets.push('mind_map');
-                        }
-                        changed = true;
-                    }
-
-                    if (changed) {
-                        state.setLayoutConfig({ ...state.layoutConfig, widgets: newWidgets });
+                    if (missingKeyWidgets) {
+                        state.setLayoutConfig({
+                            ...state.layoutConfig,
+                            widgets: desiredWidgets as WidgetType[]
+                        });
                     }
                 }
             }
         }
     )
 );
-

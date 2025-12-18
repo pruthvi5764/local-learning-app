@@ -18,18 +18,18 @@ export default function CategoryView() {
     if (!category) return <div className="p-8 text-center text-muted-foreground">Category not found</div>;
 
     // Calculate generic stats
-    const totalModules = category.topics.length;
-    const completedModules = category.topics.filter(t => t.progress === 100).length;
-    const totalLessons = category.topics.reduce((acc, topic) => acc + topic.subtopics.length, 0);
-    const completedLessons = category.topics.reduce((acc, topic) =>
-        acc + topic.subtopics.filter(s => s.isCompleted).length, 0);
+    const totalModules = category.topics?.length || 0;
+    const completedModules = category.topics?.filter(t => t.progress === 100).length || 0;
+    const totalLessons = category.topics?.reduce((acc, topic) => acc + (topic.subtopics?.length || 0), 0) || 0;
+    const completedLessons = category.topics?.reduce((acc, topic) =>
+        acc + (topic.subtopics?.filter(s => s.isCompleted).length || 0), 0) || 0;
 
     // Flatten for To-Do List View
-    const allSubTopics = category.topics.flatMap(topic => topic.subtopics.map(sub => ({
+    const allSubTopics = category.topics?.flatMap(topic => topic.subtopics?.map(sub => ({
         ...sub,
         topicTitle: topic.title,
         topicId: topic.id
-    })));
+    })) || []) || [];
 
     const handleToggleTodo = (subTopicId: string, topicId: string) => {
         markSubTopicCompleted(category.id, topicId, subTopicId);
@@ -202,7 +202,7 @@ export default function CategoryView() {
                                     </CardHeader>
                                     <CardContent>
                                         <div className={`space-y-2 transition-all duration-500 ${isLocked ? 'blur-sm select-none pointer-events-none' : ''}`}>
-                                            {topic.subtopics.map((sub) => (
+                                            {topic.subtopics?.map((sub) => (
                                                 <Link
                                                     key={sub.id}
                                                     to={`/category/${categoryId}/topic/${topic.id}/lesson/${sub.id}`}

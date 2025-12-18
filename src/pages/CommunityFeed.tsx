@@ -114,7 +114,7 @@ export default function CommunityFeed({ defaultTab }: { defaultTab?: "feed" | "s
                             <TabsTrigger value="feed" className="rounded-full px-4 py-2 sm:px-6 sm:py-2.5 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground transition-all">
                                 <LayoutGrid className="mr-2 h-4 w-4" /> <span className="hidden sm:inline">Feed</span>
                             </TabsTrigger>
-                            <TabsTrigger value="squads" className="rounded-full px-4 py-2 sm:px-6 sm:py-2.5 data-[state=active]:bg-blue-500 data-[state=active]:text-white transition-all">
+                            <TabsTrigger value="squads" className="hidden md:flex rounded-full px-4 py-2 sm:px-6 sm:py-2.5 data-[state=active]:bg-blue-500 data-[state=active]:text-white transition-all">
                                 <Rocket className="mr-2 h-4 w-4" /> <span className="hidden sm:inline">Squads</span>
                             </TabsTrigger>
                             <TabsTrigger value="groups" className="rounded-full px-4 py-2 sm:px-6 sm:py-2.5 data-[state=active]:bg-indigo-500 data-[state=active]:text-white transition-all">

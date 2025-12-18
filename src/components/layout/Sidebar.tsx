@@ -55,13 +55,15 @@ export function Sidebar({ onNavigate, collapsed, onToggleCollapse }: SidebarProp
         }
     };
 
-    const filteredCategories = categories.map(cat => ({
-        ...cat,
-        topics: cat.topics.filter(t =>
-            t.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-            cat.title.toLowerCase().includes(searchQuery.toLowerCase())
-        )
-    })).filter(cat => cat.topics.length > 0);
+    const filteredCategories = categories
+        .filter(cat => cat.id !== 'quick-notes-category') // Exclude Quick Notes from sidebar
+        .map(cat => ({
+            ...cat,
+            topics: (cat.topics || []).filter(t =>
+                t.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                cat.title.toLowerCase().includes(searchQuery.toLowerCase())
+            )
+        })).filter(cat => cat.topics?.length > 0);
 
     return (
         <div className="flex h-full flex-col bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-200 transition-colors duration-300 relative">
@@ -177,15 +179,15 @@ export function Sidebar({ onNavigate, collapsed, onToggleCollapse }: SidebarProp
                                     </Button>
                                     {isActive && (
                                         <div className="ml-9 border-l border-slate-200 pl-2 mt-1 space-y-0.5">
-                                            {category.topics.map(topic => (
+                                            {category.topics.map((topic, index) => (
                                                 <Button
+                                                    key={topic.id || index}
                                                     asChild
                                                     variant="ghost"
                                                     size="sm"
                                                     className="w-full justify-start h-7 text-xs text-slate-500 hover:text-slate-900"
                                                 >
                                                     <Link
-                                                        key={topic.id}
                                                         to={`/category/${category.id}/topic/${topic.id}`}
                                                         onClick={onNavigate}
                                                     >

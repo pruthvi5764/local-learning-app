@@ -1,5 +1,5 @@
 import type { YouTubeVideo, VideoTranscript } from '@/types';
-import { useAppStore } from '@/store/useAppStore';
+import { generateWithFallback } from '@/lib/ai-service';
 
 
 /**
@@ -19,48 +19,6 @@ export interface DifficultyAnalysis {
     };
 }
 
-/**
- * Generate content using AI (standalone implementation)
- */
-async function generateWithAI(prompt: string): Promise<string> {
-    const { aiSettings } = useAppStore.getState();
-    const { provider, apiKey } = aiSettings;
-
-    if (!apiKey) throw new Error('API key required');
-
-    let url = '';
-    let payloadModel = '';
-
-    if (provider === 'openai') {
-        url = 'https://api.openai.com/v1/chat/completions';
-        payloadModel = 'gpt-4o-mini';
-    } else if (provider === 'groq') {
-        url = 'https://api.groq.com/openai/v1/chat/completions';
-        payloadModel = 'llama-3.1-70b-versatile';
-    } else {
-        throw new Error('Invalid AI provider');
-    }
-
-    const response = await fetch(url, {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-            model: payloadModel,
-            messages: [{ role: 'user', content: prompt }],
-            temperature: 0.3,
-        }),
-    });
-
-    if (!response.ok) {
-        throw new Error(`API Error: ${response.status}`);
-    }
-
-    const data = await response.json();
-    return data.choices[0].message.content;
-}
 
 /**
  * Analyze video difficulty using AI
@@ -127,7 +85,7 @@ OUTPUT FORMAT (JSON):
 Respond ONLY with valid JSON, no other text.`;
 
     try {
-        const response = await generateWithAI(prompt);
+        const response = await generateWithFallback(prompt);
 
         // Parse AI response
         const jsonMatch = response.match(/\{[\s\S]*\}/);

@@ -5,13 +5,11 @@ import { VoiceAssistant } from "./VoiceAssistant";
 
 interface FloatingVoiceButtonProps {
     topicTitle?: string;
-    contextContent?: string;
     defaultMinimized?: boolean;
 }
 
 export function FloatingVoiceButton({
     topicTitle = "Learning Assistant",
-    contextContent = "",
     defaultMinimized = true
 }: FloatingVoiceButtonProps) {
     const [isOpen, setIsOpen] = useState(!defaultMinimized);
@@ -42,8 +40,9 @@ export function FloatingVoiceButton({
 
         const handleMouseMove = (e: MouseEvent) => {
             // ... (keep existing drag logic)
-            const buttonWidth = isOpen && !isMinimized ? 450 : 80;
-            const buttonHeight = isOpen && !isMinimized ? 600 : 80;
+            const isMobile = window.innerWidth < 768;
+            const buttonWidth = isOpen && !isMinimized ? (isMobile ? window.innerWidth * 0.9 : 450) : 80;
+            const buttonHeight = isOpen && !isMinimized ? (isMobile ? window.innerHeight * 0.8 : 600) : 80;
 
             const newX = e.clientX - buttonWidth / 2;
             const newY = e.clientY - buttonHeight / 2;
@@ -166,7 +165,7 @@ export function FloatingVoiceButton({
 
     return (
         <div
-            className={`fixed z-50 w-[450px] h-[600px] rounded-lg shadow-2xl overflow-hidden 
+            className={`fixed z-50 w-[90vw] md:w-[450px] h-[80vh] md:h-[600px] rounded-lg shadow-2xl overflow-hidden 
                 ${isDragMode ? 'border-4 border-yellow-400' : isCentered ? 'border-4 border-indigo-500/50 shadow-[0_0_50px_rgba(79,70,229,0.3)]' : 'border-2 border-primary/50'} 
                 bg-card ${isDragMode ? 'cursor-move' : ''}
                 transition-all duration-700 ease-in-out`}
@@ -222,7 +221,6 @@ export function FloatingVoiceButton({
             <div className="pt-10 h-full">
                 <VoiceAssistant
                     topicTitle={topicTitle}
-                    contextContent={contextContent}
                     autoGreeting={true}
                     onStateChange={setCurrentVoiceState}
                 />

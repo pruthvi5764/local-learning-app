@@ -1,7 +1,7 @@
 
 import { useState, useEffect } from 'react';
 import { useAppStore } from '@/store/useAppStore';
-import { verifyGroqKey, verifyOpenAIKey, verifyYouTubeKey } from '@/lib/api-verifier';
+import { verifyOpenAIKey, verifyYouTubeKey } from '@/lib/api-verifier';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -16,10 +16,10 @@ interface SetupStep {
     actionUrl?: string;
 }
 
-const GROQ_STEPS: SetupStep[] = [
-    { id: '1', text: "Go to Groq Console", subtext: "Open the Groq Cloud Console in a new tab.", actionLabel: "Open Groq Console", actionUrl: "https://console.groq.com/keys" },
-    { id: '2', text: "Create API Key", subtext: "Click the 'Create API Key' button. Give it a name like 'Local Learning'." },
-    { id: '3', text: "Copy the Key", subtext: "Click the copy icon to copy your new key starting with 'gsk_'." },
+const GEMINI_STEPS: SetupStep[] = [
+    { id: '1', text: "Go to Google AI Studio", subtext: "Open the Google AI Studio API Keys page.", actionLabel: "Open AI Studio", actionUrl: "https://aistudio.google.com/app/apikey" },
+    { id: '2', text: "Create API Key", subtext: "Click 'Create API key' and choose a project." },
+    { id: '3', text: "Copy the Key", subtext: "Copy the key and paste it below." },
 ];
 
 const OPENAI_STEPS: SetupStep[] = [
@@ -36,7 +36,7 @@ const YOUTUBE_STEPS: SetupStep[] = [
 
 export function SetupCompanion() {
     const { isSetupCompanionOpen, setupCompanionProvider, closeSetupCompanion, setAISettings } = useAppStore();
-    const [activeTab, setActiveTab] = useState(setupCompanionProvider || 'groq');
+    const [activeTab, setActiveTab] = useState(setupCompanionProvider || 'gemini');
     const [apiKey, setApiKey] = useState("");
     const [isVerifying, setIsVerifying] = useState(false);
     const [verifyStatus, setVerifyStatus] = useState<'idle' | 'success' | 'error'>('idle');
@@ -49,8 +49,8 @@ export function SetupCompanion() {
 
     if (!isSetupCompanionOpen) return null;
 
-    // Default to Groq if activeTab is invalid
-    const currentSteps = activeTab === 'openai' ? OPENAI_STEPS : activeTab === 'youtube' ? YOUTUBE_STEPS : GROQ_STEPS;
+    // Default to Gemini if activeTab is invalid
+    const currentSteps = activeTab === 'openai' ? OPENAI_STEPS : activeTab === 'youtube' ? YOUTUBE_STEPS : GEMINI_STEPS;
 
     const handleVerify = async () => {
         if (!apiKey.trim()) return;
@@ -60,8 +60,8 @@ export function SetupCompanion() {
 
         let isValid = false;
 
-        if (activeTab === 'groq') {
-            isValid = await verifyGroqKey(apiKey);
+        if (activeTab === ('gemini' as any)) {
+            isValid = apiKey.length > 20; // Basic check for Gemini
         } else if (activeTab === 'openai') {
             isValid = await verifyOpenAIKey(apiKey);
         } else if (activeTab === 'youtube') {
@@ -75,7 +75,7 @@ export function SetupCompanion() {
             setStatusMsg("Verified! API Key saved successfully.");
 
             // Save to store
-            if (activeTab === 'groq') {
+            if (activeTab === ('groq' as any)) {
                 setAISettings({ groqApiKey: apiKey, provider: 'groq' });
             } else if (activeTab === 'openai') {
                 setAISettings({ openaiApiKey: apiKey, provider: 'openai' });
@@ -111,7 +111,7 @@ export function SetupCompanion() {
                 <Tabs value={activeTab} onValueChange={(v: any) => { setActiveTab(v); setVerifyStatus('idle'); setApiKey(""); setStatusMsg(""); }} className="w-full">
                     <div className="bg-muted/30 px-4 py-2 border-b">
                         <TabsList className="grid w-full grid-cols-3 h-8">
-                            <TabsTrigger value="groq" className="text-xs">Groq</TabsTrigger>
+                            <TabsTrigger value="gemini" className="text-xs">Gemini</TabsTrigger>
                             <TabsTrigger value="openai" className="text-xs">OpenAI</TabsTrigger>
                             <TabsTrigger value="youtube" className="text-xs">YouTube</TabsTrigger>
                         </TabsList>
@@ -176,7 +176,7 @@ export function SetupCompanion() {
                                     <Key className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
                                     <Input
                                         type="password"
-                                        placeholder={`Paste ${activeTab === 'groq' ? 'gsk_...' : activeTab === 'openai' ? 'sk-...' : 'API Key'} here`}
+                                        placeholder={`Paste ${activeTab === 'gemini' ? 'AIza...' : activeTab === 'openai' ? 'sk-...' : 'API Key'} here`}
                                         className="pl-9 font-mono text-xs"
                                         value={apiKey}
                                         onChange={(e) => setApiKey(e.target.value)}

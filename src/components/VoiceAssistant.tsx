@@ -5,6 +5,7 @@ import { Mic, MicOff, Volume2, VolumeX, Loader2, Settings, Trash2, X } from "luc
 import ReactMarkdown from "react-markdown";
 import { voiceService, type VoiceState } from "@/lib/voice-service";
 import { resolveDoubt } from "@/lib/ai-service";
+import { useAppStore } from "@/store/useAppStore";
 
 interface Message {
     role: "user" | "ai";
@@ -14,7 +15,6 @@ interface Message {
 
 interface VoiceAssistantProps {
     topicTitle: string;
-    contextContent: string;
     onClose?: () => void;
     autoGreeting?: boolean;
     onStateChange?: (state: VoiceState) => void;
@@ -22,7 +22,6 @@ interface VoiceAssistantProps {
 
 export function VoiceAssistant({
     topicTitle,
-    contextContent,
     onClose,
     autoGreeting = true,
     onStateChange
@@ -39,7 +38,7 @@ export function VoiceAssistant({
     const [selectedLanguage, setSelectedLanguage] = useState('en-US');
     const [showAnalytics, setShowAnalytics] = useState(false);
     const scrollAreaRef = useRef<HTMLDivElement>(null);
-    const hasGreeted = useRef(false);
+    const { hasGreeted, setHasGreeted } = useAppStore();
 
     // Notify parent of state changes
     useEffect(() => {
@@ -89,10 +88,17 @@ export function VoiceAssistant({
             }
         });
 
-        // Auto-greeting
-        if (autoGreeting && !hasGreeted.current) {
-            hasGreeted.current = true;
-            const greeting = `Hi! I'm your AI voice tutor for ${topicTitle}. You can ask me anything by clicking the microphone button!`;
+        return () => {
+            voiceService.stopListening();
+            voiceService.stopSpeaking();
+        };
+    }, []); // Run once on mount
+
+    // Separate effect for greeting to handle rehydration safely
+    useEffect(() => {
+        if (autoGreeting && !hasGreeted && voiceState === 'idle') {
+            setHasGreeted(true);
+            const greeting = "Hi! I'm Vortex, your Learning Architect. I'm here to help you build and refine your custom learning roadmaps. What would you like to learn today?";
             setMessages([{
                 role: "ai",
                 content: greeting,
@@ -104,12 +110,7 @@ export function VoiceAssistant({
                 setTimeout(() => voiceService.speak(greeting), 500);
             }
         }
-
-        return () => {
-            voiceService.stopListening();
-            voiceService.stopSpeaking();
-        };
-    }, [topicTitle, autoGreeting]);
+    }, [hasGreeted, autoGreeting]);
 
     // Auto-scroll to bottom when new messages arrive
     useEffect(() => {
@@ -136,7 +137,27 @@ export function VoiceAssistant({
         // Get AI response
         setVoiceState('processing');
         try {
-            const response = await resolveDoubt(topicTitle, contextContent, transcript);
+            // RESTRICTION: Specifically ask for roadmap assistance and keep it brief
+            const roadmapPrompt = `
+                USER REQUEST: "${transcript}"
+                ROLE: You are "Vortex", a specialized Roadmap Architect.
+                
+                STRICT RESTRICTIONS:
+                1. Do NOT explain concepts, definitions, or code. Do NOT teach the user.
+                2. Your ONLY goal is to interview the user to design the perfect course roadmap.
+                3. Ask clarifying questions about their current level (Beginner/Intermediate/Advanced) and specific goals.
+                4. Advise them on what topics should be included in their roadmap.
+                
+                If the user asks "What is React?", DO NOT answer definition. Instead say: "To learn React, we should include components and hooks in your roadmap. Shall we generate a Beginner React course?"
+                
+                BE BRIEF. Focus strictly on planning the roadmap structure.
+            `;
+
+            const response = await resolveDoubt(
+                "Roadmap Assistant",
+                "User is asking for help via voice.",
+                roadmapPrompt
+            );
 
             const aiMessage: Message = {
                 role: "ai",
@@ -155,7 +176,7 @@ export function VoiceAssistant({
             console.error("Failed to get AI response:", error);
             const errorMessage: Message = {
                 role: "ai",
-                content: "Sorry, I couldn't process that question. Please try again.",
+                content: "Sorry, I couldn't process that. I'm specialized in roadmap generation. Please try again.",
                 timestamp: Date.now()
             };
             setMessages(prev => [...prev, errorMessage]);
@@ -185,7 +206,7 @@ export function VoiceAssistant({
         setMessages([]);
         voiceService.stopSpeaking();
         voiceService.stopListening();
-        hasGreeted.current = false;
+        setHasGreeted(false);
     };
 
     // Update speech rate

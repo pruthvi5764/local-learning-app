@@ -20,6 +20,7 @@ export interface Topic {
     estimatedTime?: string; // e.g., "2 hours"
     prerequisites?: string[];
     totalTimeSpent?: number;
+    createdAt?: number;
 }
 
 export interface Category {
@@ -37,7 +38,7 @@ export interface Category {
 export interface LessonContent {
     topicId: string;
     markdown: string;
-    videoId?: string;
+    videoId?: string | null;
     generatedAt: number;
 }
 

@@ -1,5 +1,6 @@
 
 import { useAppStore } from "@/store/useAppStore";
+import { generateWithFallback } from "@/lib/ai-service";
 import { enhanceRankingWithTranscript, simulateTranscriptAnalysis } from './video-transcript-service';
 import { assessVideoQuality, enhanceRankingWithQuality } from './video-quality-service';
 import { enhanceRankingWithLanguage } from './multi-language-service';
@@ -112,45 +113,6 @@ async function searchYouTubeAPI(query: string, maxResults: number = 10): Promise
 
 // --- AI-Powered Video Recommendation ---
 
-async function generateWithAI(prompt: string): Promise<string> {
-    const { aiSettings } = useAppStore.getState();
-    const { provider, apiKey } = aiSettings;
-
-    if (!apiKey) throw new Error('API key required');
-
-    let url = '';
-    let payloadModel = '';
-
-    if (provider === 'openai') {
-        url = 'https://api.openai.com/v1/chat/completions';
-        payloadModel = 'gpt-4o-mini';
-    } else if (provider === 'groq') {
-        url = 'https://api.groq.com/openai/v1/chat/completions';
-        payloadModel = 'llama-3.1-70b-versatile';
-    } else {
-        throw new Error('Invalid AI provider');
-    }
-
-    const response = await fetch(url, {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-            model: payloadModel,
-            messages: [{ role: 'user', content: prompt }],
-            temperature: 0.3,
-        }),
-    });
-
-    if (!response.ok) {
-        throw new Error(`API Error: ${response.status}`);
-    }
-
-    const data = await response.json();
-    return data.choices[0].message.content;
-}
 
 
 
@@ -286,7 +248,7 @@ export async function getVideoForTopic(topic: string): Promise<string> {
     // Step 4: Final Fallback (No API key or API failure)
     console.log('📚 Step 4: No candidates found. Asking AI for optimized search query...');
     try {
-        const optimizedQuery = await generateWithAI(`
+        const optimizedQuery = await generateWithFallback(`
             You are a YouTube Search Expert.
             I need to find the absolute best educational video for the topic: "${topic}".
             
@@ -333,7 +295,7 @@ VIDEOS:
 ${videoListFormatted}
 `;
 
-    const response = await generateWithAI(prompt);
+    const response = await generateWithFallback(prompt);
 
     // Clean response to get just the ID
     const cleanId = response.trim().replace(/['"`]/g, '').split('\n')[0].trim();

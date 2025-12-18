@@ -1,137 +1,27 @@
-﻿[36mvite v7.2.6 [32mbuilding client environment for production...[36m[39m
-transforming...
-[32mΓ£ô[39m 2801 modules transformed.
-node.exe : [33m[plugin 
-vite:reporter] 
-At line:1 char:1
-+ & "C:\Program 
-Files\nodejs/node.exe" 
-"C:\Program 
-Files\nodejs/node_mo ...
-+ ~~~~~~~~~~~~~~~~~~~~~~~~~~
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-~~~~~~~~~~~~~~~
-    + CategoryInfo          
-    : NotSpecified: ([33m  
-  [plugin vite:reporter]    
- :String) [], RemoteExce    
-ption
-    + FullyQualifiedErrorId 
-    : NativeCommandError
- 
-(!) C:/Users/Pruthviraj 
-Sajjan/Desktop/New folder (4
-)/local-learning-app/node_mo
-dules/firebase/firestore/dis
-t/esm/index.esm.js is 
-dynamically imported by 
-C:/Users/Pruthviraj 
-Sajjan/Desktop/New folder (4
-)/local-learning-app/src/sto
-re/useAppStore.ts, 
-C:/Users/Pruthviraj 
-Sajjan/Desktop/New folder (4
-)/local-learning-app/src/sto
-re/useAppStore.ts but also 
-statically imported by 
-C:/Users/Pruthviraj 
-Sajjan/Desktop/New folder (4
-)/local-learning-app/src/lib
-/firebase.ts, 
-C:/Users/Pruthviraj 
-Sajjan/Desktop/New folder (4
-)/local-learning-app/src/sto
-re/useGroupStore.ts, 
-dynamic import will not 
-move module into another 
-chunk.
-[39m
-[33m[plugin vite:reporter] 
-(!) C:/Users/Pruthviraj 
-Sajjan/Desktop/New folder (4
-)/local-learning-app/src/lib
-/firebase.ts is dynamically 
-imported by 
-C:/Users/Pruthviraj 
-Sajjan/Desktop/New folder (4
-)/local-learning-app/src/sto
-re/useAppStore.ts, 
-C:/Users/Pruthviraj 
-Sajjan/Desktop/New folder (4
-)/local-learning-app/src/sto
-re/useAppStore.ts but also 
-statically imported by 
-C:/Users/Pruthviraj 
-Sajjan/Desktop/New folder (4
-)/local-learning-app/src/com
-ponents/layout/Sidebar.tsx, 
-C:/Users/Pruthviraj 
-Sajjan/Desktop/New folder (4
-)/local-learning-app/src/pag
-es/Login.tsx, 
-C:/Users/Pruthviraj 
-Sajjan/Desktop/New folder (4
-)/local-learning-app/src/pag
-es/Profile.tsx, 
-C:/Users/Pruthviraj 
-Sajjan/Desktop/New folder (4
-)/local-learning-app/src/sto
-re/useGroupStore.ts, 
-dynamic import will not 
-move module into another 
-chunk.
-[39m
-[33m[plugin vite:reporter] 
-(!) C:/Users/Pruthviraj 
-Sajjan/Desktop/New folder (4
-)/local-learning-app/src/lib
-/ai-service.ts is 
-dynamically imported by 
-C:/Users/Pruthviraj 
-Sajjan/Desktop/New folder (4
-)/local-learning-app/src/com
-ponents/DoubtSolver.tsx, 
-C:/Users/Pruthviraj 
-Sajjan/Desktop/New folder (4
-)/local-learning-app/src/pag
-es/LessonView.tsx, 
-C:/Users/Pruthviraj 
-Sajjan/Desktop/New folder (4
-)/local-learning-app/src/pag
-es/LessonView.tsx, 
-C:/Users/Pruthviraj 
-Sajjan/Desktop/New folder (4
-)/local-learning-app/src/pag
-es/LessonView.tsx but also 
-statically imported by 
-C:/Users/Pruthviraj 
-Sajjan/Desktop/New folder (4
-)/local-learning-app/src/com
-ponents/CreatePathDialog.tsx
-, C:/Users/Pruthviraj 
-Sajjan/Desktop/New folder (4
-)/local-learning-app/src/pag
-es/LessonView.tsx, dynamic 
-import will not move module 
-into another chunk.
-[39m
-rendering chunks...
-computing gzip size...
-[2mdist/[22m[32mindex.html                 [39m[1m[2m    0.47 kB[22m[1m[22m[2m Γöé gzip:   0.30 kB[22m
-[2mdist/[22m[35massets/index-D56_YFX0.css  [39m[1m[2m   34.42 kB[22m[1m[22m[2m Γöé gzip:   6.63 kB[22m
-[2mdist/[22m[36massets/index-C2JaiVa2.js   [39m[1m[33m1,510.14 kB[39m[22m[2m Γöé gzip: 501.64 kB[22m
-[33m
-(!) Some chunks are larger 
-than 500 kB after 
-minification. Consider:
-- Using dynamic import() to 
-code-split the application
-- Use build.rollupOptions.ou
-tput.manualChunks to 
-improve chunking: https://ro
-llupjs.org/configuration-opt
-ions/#output-manualchunks
-- Adjust chunk size limit 
-for this warning via build.c
-hunkSizeWarningLimit.[39m
-[32mΓ£ô built in 10.07s[39m
+﻿
+> learn-eng@0.0.0 build
+> tsc -b && vite build
+
+src/components/AISettings.tsx(30,21): error TS2345: Argument of type '(prev: { provider: "huggingface" | "openai" | "groq" | "gemini"; apiKey: string; openaiApiKey?: string | undefined; groqApiKey?: string | undefined; huggingfaceApiKey?: string | undefined; model: string; baseUrl?: string | undefined; youtubeApiKey?: string | undefined; }) => { ...; }' is not assignable to parameter of type 'SetStateAction<{ provider: "huggingface" | "openai" | "groq" | "gemini"; apiKey: string; openaiApiKey?: string | undefined; groqApiKey?: string | undefined; huggingfaceApiKey?: string | undefined; model: string; baseUrl?: string | undefined; youtubeApiKey?: string | undefined; }>'.
+  Type '(prev: { provider: "huggingface" | "openai" | "groq" | "gemini"; apiKey: string; openaiApiKey?: string | undefined; groqApiKey?: string | undefined; huggingfaceApiKey?: string | undefined; model: string; baseUrl?: string | undefined; youtubeApiKey?: string | undefined; }) => { ...; }' is not assignable to type '(prevState: { provider: "huggingface" | "openai" | "groq" | "gemini"; apiKey: string; openaiApiKey?: string | undefined; groqApiKey?: string | undefined; huggingfaceApiKey?: string | undefined; model: string; baseUrl?: string | undefined; youtubeApiKey?: string | undefined; }) => { ...; }'.
+    Call signature return types '{ provider: "openai" | "gemini" | "google"; model: string; apiKey: string; openaiApiKey?: string | undefined; groqApiKey?: string | undefined; huggingfaceApiKey?: string | undefined; baseUrl?: string | undefined; youtubeApiKey?: string | undefined; }' and '{ provider: "huggingface" | "openai" | "groq" | "gemini"; apiKey: string; openaiApiKey?: string | undefined; groqApiKey?: string | undefined; huggingfaceApiKey?: string | undefined; model: string; baseUrl?: string | undefined; youtubeApiKey?: string | undefined; }' are incompatible.
+      The types of 'provider' are incompatible between these types.
+        Type '"openai" | "gemini" | "google"' is not assignable to type '"huggingface" | "openai" | "groq" | "gemini"'.
+          Type '"google"' is not assignable to type '"huggingface" | "openai" | "groq" | "gemini"'.
+src/components/AISettings.tsx(111,61): error TS2367: This comparison appears to be unintentional because the types '"huggingface" | "openai" | "groq"' and '"google"' have no overlap.
+src/components/community/RoomAnalysisPanel.tsx(29,62): error TS2554: Expected 1 arguments, but got 3.
+src/components/community/RoomAnalysisPanel.tsx(95,45): error TS2339: Property 'actionItems' does not exist on type 'RoomAnalysisResult'.
+src/components/community/RoomAnalysisPanel.tsx(99,37): error TS2339: Property 'actionItems' does not exist on type 'RoomAnalysisResult'.
+src/components/community/RoomAnalysisPanel.tsx(99,54): error TS7006: Parameter 'item' implicitly has an 'any' type.
+src/components/community/RoomAnalysisPanel.tsx(99,60): error TS7006: Parameter 'idx' implicitly has an 'any' type.
+src/components/CreateCourseDialog.tsx(45,69): error TS2345: Argument of type '{ goal: string; timeCommitment: string; }' is not assignable to parameter of type 'string'.
+src/components/CreateCourseDialog.tsx(50,25): error TS2345: Argument of type 'RoadmapLevel[]' is not assignable to parameter of type 'Category'.
+  Type 'RoadmapLevel[]' is missing the following properties from type 'Category': id, title, icon, topics, totalProgress
+src/components/CreateCourseDialog.tsx(55,47): error TS2339: Property 'id' does not exist on type 'RoadmapLevel[]'.
+src/components/CreatePathDialog.tsx(40,39): error TS2554: Expected 3-4 arguments, but got 2.
+src/components/CreatePathDialog.tsx(41,25): error TS2345: Argument of type 'RoadmapLevel[]' is not assignable to parameter of type 'Category'.
+  Type 'RoadmapLevel[]' is missing the following properties from type 'Category': id, title, icon, topics, totalProgress
+src/components/DashboardAssistant.tsx(218,111): error TS2345: Argument of type '{ goal: string; timeCommitment: string; }' is not assignable to parameter of type 'string'.
+src/components/DashboardAssistant.tsx(222,37): error TS2345: Argument of type 'RoadmapLevel[]' is not assignable to parameter of type 'Category'.
+  Type 'RoadmapLevel[]' is missing the following properties from type 'Category': id, title, icon, topics, totalProgress
+src/components/DashboardAssistant.tsx(224,110): error TS2339: Property 'id' does not exist on type 'RoadmapLevel[]'.

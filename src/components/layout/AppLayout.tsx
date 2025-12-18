@@ -2,7 +2,7 @@ import { Outlet, Link, useLocation } from "react-router-dom";
 import { Sidebar } from "./Sidebar";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
-import { Menu, Users, User, Home } from "lucide-react";
+import { Menu, User, Home } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { SetupCompanion } from "@/components/setup/SetupCompanion";
@@ -52,14 +52,7 @@ export function AppLayout() {
                         <span className="text-[10px] font-medium">Home</span>
                     </Link>
 
-                    {/* Replaced Community link with Nexus link */}
-                    <Link to="/nexus" className={cn(
-                        "flex flex-col items-center gap-1 p-2 rounded-lg transition-colors min-w-[60px]",
-                        location.pathname.startsWith("/nexus") ? "text-primary" : "text-slate-500"
-                    )}>
-                        <Users className="h-5 w-5" />
-                        <span className="text-[10px] font-medium">Nexus</span>
-                    </Link>
+
 
                     {/* Menu Trigger for Sidebar */}
                     <Sheet open={isMobileOpen} onOpenChange={setIsMobileOpen}>

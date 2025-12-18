@@ -21,7 +21,7 @@ interface Message {
 type ConversationState = 'idle' | 'briefing' | 'assessing_level' | 'assessing_goal' | 'assessing_time' | 'generating';
 
 export function DashboardAssistant() {
-    const { setLayoutConfig, setTheme, addCategory, userProgress, activeCategory } = useAppStore();
+    const { setLayoutConfig, setTheme, addCategory, userProgress, activeCategory, hasGreeted, setHasGreeted } = useAppStore();
     const navigate = useNavigate();
 
     // UI State
@@ -45,10 +45,20 @@ export function DashboardAssistant() {
 
     // Initial Greeting
     useEffect(() => {
-        if (messages.length === 0) {
+        if (messages.length === 0 && !hasGreeted) {
+            setHasGreeted(true);
             addMessage("ai", "Hello! I'm Vortex, your personal AI tutor. I can help you build custom learning paths, answer questions, or manage your dashboard. Just say 'Vortex' or type to start.");
+        } else if (messages.length === 0 && hasGreeted) {
+            // Silence initial message but keep chat ready
+            const silentGreeting: Message = {
+                id: 'silent-start',
+                role: 'system',
+                content: "Vortex system online. Waiting for command.",
+                timestamp: Date.now()
+            };
+            setMessages([silentGreeting]);
         }
-    }, []);
+    }, [hasGreeted]);
 
     // Scroll to bottom
     useEffect(() => {

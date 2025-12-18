@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef, useMemo, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import ReactMarkdown from "react-markdown";
 import { useAppStore } from "@/store/useAppStore";
@@ -135,9 +135,10 @@ export default function LessonView() {
             setCurrentTopic(topic);
 
             // Find specific subtopic
+            const subTopicsSafe = topic.subtopics || [];
             const subTopic = subTopicId
-                ? topic.subtopics.find(s => s.id === subTopicId)
-                : topic.subtopics[0];
+                ? subTopicsSafe.find(s => s.id === subTopicId)
+                : subTopicsSafe[0];
 
             if (subTopic) {
                 setCurrentSubTopic(subTopic);
@@ -161,7 +162,7 @@ export default function LessonView() {
                         }
                     } else {
                         setIsLoading(true);
-                        generateLessonContent(topic, subTopic)
+                        generateLessonContent(topic.title, subTopic.title)
                             .then((markdown) => {
                                 setContent(markdown);
                                 cacheLesson(contentKey, markdown);
@@ -424,14 +425,81 @@ ${highlightsList}
         document.body.removeChild(element);
     };
 
-    const switchPanel = (panel: 'notes' | 'video' | 'tutor' | 'quiz' | 'personal') => {
+    const switchPanel = useCallback((panel: 'notes' | 'video' | 'tutor' | 'quiz' | 'personal') => {
         setShowNotes(panel === 'notes');
         setShowVideo(panel === 'video');
         setShowTutor(panel === 'tutor');
         setShowQuiz(panel === 'quiz');
         setShowPersonalNotes(panel === 'personal');
         setShowAllPanels(false);
-    };
+    }, []);
+
+    const markdownComponents = useMemo(() => ({
+        code({ node, inline, className, children, ...props }: any) {
+            const match = /language-(\w+)/.exec(className || "");
+            const language = match ? match[1] : 'text';
+
+            if (!inline && match) {
+                return (
+                    <InteractiveCodeBlock
+                        language={language}
+                        initialCode={String(children).replace(/\n$/, "")}
+                        onAskAI={(code) => {
+                            setFocusedCode(code);
+                            setShowTutor(true);
+                            if (!showAllPanels && isMobile) {
+                                switchPanel('tutor');
+                            }
+                        }}
+                    />
+                );
+            }
+            return (
+                <code className={className} {...props}>
+                    {children}
+                </code>
+            );
+        },
+        blockquote: ({ children }: any) => {
+            return (
+                <blockquote className="border-l-4 border-primary/50 bg-primary/5 p-4 my-4 rounded-r-lg italic text-muted-foreground shadow-sm">
+                    {children}
+                </blockquote>
+            );
+        },
+        h1: ({ children }: any) => (
+            <h1 className="scroll-m-20 text-3xl font-extrabold tracking-tight lg:text-4xl border-b pb-4 mb-8 mt-2 text-primary">
+                {children}
+            </h1>
+        ),
+        h2: ({ children }: any) => (
+            <h2 className="scroll-m-20 border-b pb-2 text-xl font-semibold tracking-tight first:mt-0 mb-4 mt-8 text-foreground/90 flex items-center gap-2">
+                <span className="w-1.5 h-6 bg-primary rounded-full inline-block"></span>
+                {children}
+            </h2>
+        ),
+        h3: ({ children }: any) => (
+            <h3 className="scroll-m-20 text-lg font-semibold tracking-tight mb-3 mt-6 text-foreground/80">
+                {children}
+            </h3>
+        ),
+        ul: ({ children }: any) => (
+            <ul className="my-6 ml-6 list-none space-y-2">
+                {children}
+            </ul>
+        ),
+        li: ({ children }: any) => (
+            <li className="flex gap-2 items-start">
+                <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-primary shrink-0" />
+                <span>{children}</span>
+            </li>
+        ),
+        strong: ({ children }: any) => (
+            <strong className="font-bold text-primary bg-primary/10 px-1 py-0.5 rounded-md">
+                {children}
+            </strong>
+        )
+    }), [showAllPanels, isMobile, switchPanel, content]);
 
     if (!currentTopic) return <div>Topic not found</div>;
 
@@ -703,76 +771,7 @@ ${highlightsList}
                             ) : content ? (
                                 <div className={`prose prose-invert max-w-none ${showAllPanels ? 'prose-sm' : 'prose-lg'}`}>
                                     <ReactMarkdown
-                                        components={{
-                                            code({ node, inline, className, children, ...props }: any) {
-                                                const match = /language-(\w+)/.exec(className || "");
-                                                const language = match ? match[1] : 'text';
-
-                                                if (!inline && match) {
-                                                    return (
-                                                        <InteractiveCodeBlock
-                                                            language={language}
-                                                            initialCode={String(children).replace(/\n$/, "")}
-                                                            onAskAI={(code) => {
-                                                                setFocusedCode(code);
-                                                                setShowTutor(true);
-                                                                if (!showAllPanels && isMobile) {
-                                                                    switchPanel('tutor');
-                                                                }
-                                                            }}
-                                                        />
-                                                    );
-                                                }
-                                                return (
-                                                    <code className={className} {...props}>
-                                                        {children}
-                                                    </code>
-                                                );
-                                            },
-                                            blockquote: ({ children }) => {
-                                                // Check content to determine type (Tip, Warning, Note)
-                                                // We can't easily parse children here if it's complex, so we'll default to a generic "Callout" style
-                                                // The prompt uses > **Tip:** which renders as blockquote > strong.
-                                                // We can use CSS to style this nicely.
-                                                return (
-                                                    <blockquote className="border-l-4 border-primary/50 bg-primary/5 p-4 my-4 rounded-r-lg italic text-muted-foreground shadow-sm">
-                                                        {children}
-                                                    </blockquote>
-                                                );
-                                            },
-                                            h1: ({ children }) => (
-                                                <h1 className="scroll-m-20 text-4xl font-extrabold tracking-tight lg:text-5xl border-b pb-4 mb-8 mt-2 text-primary">
-                                                    {children}
-                                                </h1>
-                                            ),
-                                            h2: ({ children }) => (
-                                                <h2 className="scroll-m-20 border-b pb-2 text-3xl font-semibold tracking-tight first:mt-0 mb-4 mt-8 text-foreground/90 flex items-center gap-2">
-                                                    <span className="w-1.5 h-8 bg-primary rounded-full inline-block"></span>
-                                                    {children}
-                                                </h2>
-                                            ),
-                                            h3: ({ children }) => (
-                                                <h3 className="scroll-m-20 text-2xl font-semibold tracking-tight mb-3 mt-6 text-foreground/80">
-                                                    {children}
-                                                </h3>
-                                            ),
-                                            ul: ({ children }) => (
-                                                <ul className="my-6 ml-6 list-none space-y-2">
-                                                    {children}
-                                                </ul>
-                                            ),
-                                            li: ({ children }) => (
-                                                <li className="flex gap-2 items-start">
-                                                    <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-primary shrink-0" />
-                                                    <span>{children}</span>
-                                                </li>
-                                            ),
-                                            strong: ({ children }) => (
-                                                <strong className="font-bold text-primary bg-primary/10 px-1 py-0.5 rounded-md">
-                                                    {children}
-                                                </strong>
-                                            )
-                                        }}
+                                        components={markdownComponents}
                                     >
                                         {content}
                                     </ReactMarkdown>
@@ -1085,7 +1084,7 @@ ${highlightsList}
                             <div className="flex-1 relative">
                                 <textarea
                                     ref={personalNotesRef}
-                                    className="w-full h-full p-4 resize-none bg-transparent focus:outline-none font-mono text-sm leading-relaxed"
+                                    className="w-full h-full p-4 resize-none bg-transparent focus:outline-none font-mono text-xs leading-relaxed"
                                     placeholder="Type your notes here... (Markdown supported)"
                                     value={personalNotes}
                                     onChange={(e) => setPersonalNotes(e.target.value)}

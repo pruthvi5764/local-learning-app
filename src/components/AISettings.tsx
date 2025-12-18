@@ -24,8 +24,8 @@ export function AISettings() {
         setSaved(false);
     };
 
-    const handleProviderChange = (provider: 'openai' | 'groq') => {
-        const defaultModel = provider === 'openai' ? 'gpt-4o-mini' : 'llama-3.1-70b-versatile';
+    const handleProviderChange = (provider: 'openai' | 'gemini' | 'google') => {
+        const defaultModel = provider === 'openai' ? 'gpt-4o-mini' : 'gemini-1.5-flash';
 
         setFormData(prev => ({
             ...prev,
@@ -69,7 +69,7 @@ export function AISettings() {
                         onChange={(e) => handleProviderChange(e.target.value as any)}
                     >
                         <option value="openai">OpenAI (Restricted)</option>
-                        <option value="groq">Groq (Restricted)</option>
+                        <option value="gemini">Google Gemini (Recommended)</option>
                     </select>
                 </div>
 
@@ -78,18 +78,18 @@ export function AISettings() {
                     <div className="flex justify-between items-center">
                         <label className="text-sm font-medium">API Key</label>
                         <a
-                            href={formData.provider === 'openai' ? "https://platform.openai.com/api-keys" : "https://console.groq.com/keys"}
+                            href={formData.provider === 'openai' ? "https://platform.openai.com/api-keys" : "https://aistudio.google.com/app/apikey"}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="text-xs text-blue-500 hover:underline flex items-center gap-1"
                         >
-                            Get {formData.provider === 'openai' ? 'OpenAI' : 'Groq'} Key ↗
+                            Get {formData.provider === 'openai' ? 'OpenAI' : 'Gemini'} Key ↗
                         </a>
                     </div>
                     <div className="relative">
                         <Input
                             type="password"
-                            placeholder={formData.provider === 'openai' ? "sk-..." : "gsk_..."}
+                            placeholder={formData.provider === 'openai' ? "sk-..." : "AIza..."}
                             value={formData.apiKey}
                             onChange={(e) => handleChange('apiKey', e.target.value)}
                             className="pr-10"
@@ -103,12 +103,12 @@ export function AISettings() {
                     <label className="text-sm font-medium">Model (Restricted)</label>
                     <Input
                         disabled
-                        value={formData.provider === 'openai' ? 'gpt-4o-mini' : 'llama-3.1-70b-versatile'}
+                        value={formData.provider === 'openai' ? 'gpt-4o-mini' : 'gemini-1.5-flash'}
                         className="bg-muted opacity-80"
                     />
                     <p className="text-xs text-muted-foreground">
                         {formData.provider === 'openai' && 'Restricted to GPT-4o Mini.'}
-                        {formData.provider === 'groq' && 'Restricted to Llama 3.1 70B Versatile.'}
+                        {(formData.provider === 'gemini' || formData.provider === 'google') && 'Restricted to Gemini 1.5 Flash.'}
                     </p>
                 </div>
 
