@@ -1,5 +1,7 @@
 import { Button } from "@/components/ui/button";
-import { BookOpen, Target, Sparkles, GraduationCap, Zap, Flame, Trophy, Plus, Layout, Atom, Code, Footprints, Sword, Server, Database, Smartphone, History, Bookmark, BrainCircuit, ArrowRight } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import * as Icons from "lucide-react";
+import { BookOpen, Trophy, Plus, GraduationCap, Zap, Code, Sparkles, History, Bookmark, BrainCircuit, ArrowRight, Flame, Target } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useAppStore, AVAILABLE_BADGES, type LayoutTheme } from "@/store/useAppStore";
 import { useState, useEffect } from "react";
@@ -8,8 +10,19 @@ import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { MindMapGenerator } from "@/components/Dashboard/MindMapGenerator";
 import { cn } from "@/lib/utils";
 
-const iconMap: Record<string, any> = {
-    Layout, Atom, Code, Footprints, Flame, Sword, Server, Database, Smartphone
+const DynamicIcon = ({ name, className }: { name: string; className?: string }) => {
+    if (!name) return <Icons.BookOpen className={className} />;
+
+    // If it's an emoji (single character or special range), render as span
+    if (/[\uD800-\uDBFF][\uDC00-\uDFFF]/.test(name) || name.length <= 2) {
+        return <span className={className}>{name}</span>;
+    }
+
+    // Map string name to Lucide Icon
+    const IconComponent = (Icons as any)[name];
+    if (!IconComponent) return <Icons.BookOpen className={className} />;
+
+    return <IconComponent className={className} />;
 };
 
 // Helper utility to get styles based on current theme, not hardcoded
@@ -245,20 +258,8 @@ export function DailyGoalWidget() {
     );
 }
 
-import * as Icons from "lucide-react";
 
-const DynamicIcon = ({ name, className }: { name: string; className?: string }) => {
-    // If it's an emoji (single character or special range), render as span
-    if (/[\uD800-\uDBFF][\uDC00-\uDFFF]/.test(name) || name.length <= 2) {
-        return <span className={className}>{name}</span>;
-    }
 
-    // Map string name to Lucide Icon
-    const IconComponent = (Icons as any)[name];
-    if (!IconComponent) return <Icons.BookOpen className={className} />;
-
-    return <IconComponent className={className} />;
-};
 
 export function CoursesWidget() {
     const { categories } = useAppStore();
@@ -358,7 +359,7 @@ export function BadgesWidget() {
             <div className="grid grid-cols-3 gap-2">
                 {AVAILABLE_BADGES.map((badge) => {
                     const isEarned = userProgress.badges.includes(badge.id);
-                    const Icon = iconMap[badge.icon] || Code;
+                    const Icon = (Icons as any)[badge.icon] || Code;
 
                     return (
                         <div
@@ -509,6 +510,7 @@ export function MyLearningsWidget() {
             id: cat.id,
             title: cat.title,
             icon: cat.icon,
+            level: cat.level,
             progress: cat.totalProgress || 0
         }))
         .slice(0, 3);
@@ -549,9 +551,16 @@ export function MyLearningsWidget() {
                                 <DynamicIcon name={course.icon} className="h-5 w-5 text-indigo-400" />
                             </div>
                             <div className="min-w-0 flex-1">
-                                <h4 className="font-bold text-sm text-slate-200 truncate group-hover:text-white transition-colors">
-                                    {course.title}
-                                </h4>
+                                <div className="flex items-center justify-between gap-2">
+                                    <h4 className="font-bold text-sm text-slate-200 truncate group-hover:text-white transition-colors">
+                                        {course.title}
+                                    </h4>
+                                    {course.level && (
+                                        <Badge variant="outline" className="h-4 px-1.5 text-[9px] uppercase tracking-wider bg-white/5 border-white/10 text-slate-400 font-bold group-hover:border-indigo-500/30 group-hover:text-indigo-400 transition-all">
+                                            {course.level}
+                                        </Badge>
+                                    )}
+                                </div>
                                 <div className="flex items-center gap-2 mt-1">
                                     <div className="h-1 flex-1 bg-white/5 rounded-full overflow-hidden">
                                         <div

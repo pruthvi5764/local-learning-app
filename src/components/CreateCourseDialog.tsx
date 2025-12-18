@@ -101,7 +101,8 @@ export function CreateCourseDialog({ trigger, className }: CreateCourseDialogPro
                         progress: 0
                     }))
                 ),
-                totalProgress: 0
+                totalProgress: 0,
+                level: level as 'beginner' | 'intermediate' | 'advanced'
             };
 
             console.log("🎯 Generated Category:", newCategory);

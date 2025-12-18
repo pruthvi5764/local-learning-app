@@ -52,6 +52,7 @@ export default function CourseLibrary() {
                 progress: cat.totalProgress || 0, // Using totalProgress from Category type
                 navigatePath: `/category/${cat.id}`, // Navigate to Roadmap Overview (CategoryView) instead of first topic
                 isRoadmap: true,
+                level: cat.level,
                 totalTopics: cat.topics?.length || 0
             };
         });
@@ -101,6 +102,15 @@ export default function CourseLibrary() {
                                 <h3 className="font-bold text-sm truncate group-hover:text-indigo-400 transition-colors leading-tight mb-1">
                                     {item.title}
                                 </h3>
+                                <div className="flex items-center gap-2 mb-1">
+                                    {item.level && (
+                                        <div className="bg-indigo-500/10 border border-indigo-500/20 rounded-full px-2 py-0.5">
+                                            <span className="text-[8px] text-indigo-400 font-black uppercase tracking-widest">
+                                                {item.level}
+                                            </span>
+                                        </div>
+                                    )}
+                                </div>
                                 <div className="flex items-center gap-2">
                                     <div className="bg-white/5 border border-white/5 rounded-full px-2 py-0.5">
                                         <span className="text-[9px] text-slate-400 font-bold uppercase tracking-wider">
