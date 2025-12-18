@@ -48,9 +48,9 @@ export default function Dashboard() {
         }
     };
 
-    // Calculate stats for mobile hero
-    const totalTopics = categories.reduce((acc, cat) => acc + cat.topics.length, 0);
-    const completedTopics = Object.values(userProgress).filter(p => p.completed).length;
+    // Calculate stats for mobile hero (with safety checks)
+    const totalTopics = (categories || []).reduce((acc, cat) => acc + (cat?.topics?.length || 0), 0);
+    const completedTopics = Object.values(userProgress || {}).filter(p => p?.completed).length;
     const overallProgress = totalTopics > 0 ? Math.round((completedTopics / totalTopics) * 100) : 0;
 
     if (categories.length === 0) {
