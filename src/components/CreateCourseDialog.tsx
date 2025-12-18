@@ -63,32 +63,39 @@ export function CreateCourseDialog({ trigger, className }: CreateCourseDialogPro
                         description: t.description,
                         estimatedHours: t.estimatedHours || 2,
                         moduleTitle: level.title,
-                        subtopics: [
-                            {
-                                id: `${level.id}-topic-${topicIndex}-lesson-1`,
-                                title: `Introduction to ${t.title}`,
-                                description: `Learn the basics of ${t.title}`,
-                                estimatedMinutes: Math.ceil((t.estimatedHours || 2) * 20), // Convert hours to minutes
-                                isCompleted: false,
-                                type: 'explanation' as const
-                            },
-                            {
-                                id: `${level.id}-topic-${topicIndex}-lesson-2`,
-                                title: `Core Concepts`,
-                                description: `Master the fundamental concepts`,
-                                estimatedMinutes: Math.ceil((t.estimatedHours || 2) * 20),
-                                isCompleted: false,
-                                type: 'explanation' as const
-                            },
-                            {
-                                id: `${level.id}-topic-${topicIndex}-lesson-3`,
-                                title: `Practical Application`,
-                                description: `Apply what you've learned`,
-                                estimatedMinutes: Math.ceil((t.estimatedHours || 2) * 20),
-                                isCompleted: false,
-                                type: 'exercise' as const
-                            }
-                        ],
+                        subtopics: (t as any).lessons?.map((l: any, lIndex: number) => ({
+                            id: `${level.id}-topic-${topicIndex}-lesson-${lIndex}`,
+                            title: l.title,
+                            description: l.description,
+                            estimatedMinutes: l.estimatedMinutes || 30,
+                            isCompleted: false,
+                            type: (lIndex === (t as any).lessons.length - 1) ? 'exercise' : 'explanation'
+                        })) || [
+                                {
+                                    id: `${level.id}-topic-${topicIndex}-lesson-0`,
+                                    title: `Introduction to ${t.title}`,
+                                    description: `Basics and overview of ${t.title}`,
+                                    estimatedMinutes: 20,
+                                    isCompleted: false,
+                                    type: 'explanation'
+                                },
+                                {
+                                    id: `${level.id}-topic-${topicIndex}-lesson-1`,
+                                    title: `${t.title} Core Concepts`,
+                                    description: `In-depth look at ${t.title}`,
+                                    estimatedMinutes: 40,
+                                    isCompleted: false,
+                                    type: 'explanation'
+                                },
+                                {
+                                    id: `${level.id}-topic-${topicIndex}-lesson-2`,
+                                    title: `${t.title} Practical Lab`,
+                                    description: `Hands-on practice with ${t.title}`,
+                                    estimatedMinutes: 30,
+                                    isCompleted: false,
+                                    type: 'exercise'
+                                }
+                            ],
                         progress: 0
                     }))
                 ),

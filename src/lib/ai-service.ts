@@ -159,7 +159,6 @@ export async function generateWithFallback(
 
   const openaiKey = aiSettings.openaiApiKey || (aiSettings.provider === 'openai' ? aiSettings.apiKey : '');
   const groqKey = aiSettings.groqApiKey || '';
-  const huggingfaceKey = aiSettings.huggingfaceApiKey || '';
 
   // Helper to try Groq
   const tryGroq = async () => {
@@ -587,32 +586,126 @@ export interface RoadmapLevel {
     title: string;
     description: string;
     estimatedHours: number;
+    lessons: {
+      title: string;
+      description: string;
+      estimatedMinutes: number;
+    }[];
   }[];
 }
 
 export async function generateRoadmap(topic: string, duration: string, level: string, goal?: string): Promise<RoadmapLevel[]> {
   try {
-    const prompt = `Create a structured learning roadmap for:
-    Topic: ${topic}
-    Duration: ${duration}
-    Level: ${level}
-    ${goal ? `Goal: ${goal}` : ''}
-    
-    Create a step-by-step roadmap suitable for this specific level.
-    Divide the course into 3-5 logical modules or sections.
-    For each module, provide 2-4 key topics.
-    
-    Return STRICT JSON array with structure:
-    [
+    const prompt = `
+You are a world-class curriculum architect and senior computer science educator.
+You design elite learning roadmaps used by top universities, tech companies, and self-taught experts.
+
+━━━━━━━━━━━━━━━━━━━━━━
+INPUT PARAMETERS
+━━━━━━━━━━━━━━━━━━━━━━
+Topic: "${topic}"
+Duration: "${duration}"
+Learner Level: "${level}"  // beginner | intermediate | advanced
+${goal ? `Learner Goal: "${goal}"` : ""}
+
+━━━━━━━━━━━━━━━━━━━━━━
+CORE OBJECTIVE
+━━━━━━━━━━━━━━━━━━━━━━
+Create the **highest-quality, mastery-focused learning roadmap** for the given topic and level.
+
+This roadmap must:
+- Be **structured, progressive, and logically sequenced**
+- Avoid overwhelming the learner
+- Build strong fundamentals before advanced concepts
+- Be suitable for **real-world skill building**, not just theory
+- Match the learner's level EXACTLY (no gaps, no fluff)
+
+━━━━━━━━━━━━━━━━━━━━━━
+LEVEL-SPECIFIC RULES
+━━━━━━━━━━━━━━━━━━━━━━
+If Level = "beginner":
+- Assume ZERO prior knowledge
+- Focus on intuition, fundamentals, and mental models
+- Avoid jargon unless explained clearly
+
+If Level = "intermediate":
+- Assume basic familiarity with the topic
+- Focus on depth, practical usage, and internal understanding
+- Introduce trade-offs and best practices
+
+If Level = "advanced":
+- Assume strong fundamentals
+- Focus on system design, internals, optimization, scalability, and edge cases
+- Include real-world and production-level thinking
+
+━━━━━━━━━━━━━━━━━━━━━━
+ROADMAP STRUCTURE RULES
+━━━━━━━━━━━━━━━━━━━━━━
+1. Divide the roadmap into **3 to 5 modules** (no more, no less)
+2. Each module must:
+   - Have a clear learning objective
+   - Represent a meaningful phase of mastery
+3. Each module must contain **2 to 4 topics**
+4. Each topic must contain **2 to 4 lessons**
+5. Lessons must be:
+   - Specific and actionable
+   - Ordered from simple → complex
+   - Focused on ONE clear idea
+
+━━━━━━━━━━━━━━━━━━━━━━
+TIME ESTIMATION RULES
+━━━━━━━━━━━━━━━━━━━━━━
+- estimatedHours: realistic effort to complete the topic
+- estimatedMinutes: 20–45 minutes per lesson
+- Total roadmap duration should reasonably align with "${duration}"
+
+━━━━━━━━━━━━━━━━━━━━━━
+OUTPUT FORMAT (STRICT)
+━━━━━━━━━━━━━━━━━━━━━━
+❗ VERY IMPORTANT ❗
+- Return **ONLY valid JSON**
+- DO NOT include explanations, markdown, or comments
+- DO NOT wrap the JSON in backticks
+- Output must be a **JSON array**
+
+━━━━━━━━━━━━━━━━━━━━━━
+REQUIRED JSON SCHEMA
+━━━━━━━━━━━━━━━━━━━━━━
+[
+  {
+    "id": "module-1",
+    "title": "Module Title",
+    "description": "What the learner will master in this module",
+    "topics": [
       {
-        "id": "module-1",
-        "title": "Module Title",
-        "description": "Module Description",
-        "topics": [
-          { "title": "Topic 1", "description": "Brief desc", "estimatedHours": 2 }
+        "title": "Topic Title",
+        "description": "Why this topic matters",
+        "estimatedHours": 2,
+        "lessons": [
+          {
+            "title": "Lesson Title",
+            "description": "Clear, specific learning objective",
+            "estimatedMinutes": 30
+          }
         ]
       }
-    ]`;
+    ]
+  }
+]
+
+━━━━━━━━━━━━━━━━━━━━━━
+QUALITY CHECK (INTERNAL)
+━━━━━━━━━━━━━━━━━━━━━━
+Before finalizing, ensure:
+- Logical progression across modules
+- No missing foundational steps
+- No duplicated concepts
+- Clear increase in complexity
+- Professional, curriculum-grade clarity
+
+Now generate the roadmap.
+`;
+
 
     const response = await generateWithFallback(prompt, { provider: 'openai', model: 'gpt-4o-mini' });
     const cleanJson = response.replace(/```json/g, '').replace(/```/g, '').trim();
@@ -634,8 +727,24 @@ export async function generateRoadmap(topic: string, duration: string, level: st
         title: "Foundations",
         description: `Core concepts of ${topic}`,
         topics: [
-          { title: "Introduction", description: "Basic overview", estimatedHours: 2 },
-          { title: "Setup", description: "Environment configuration", estimatedHours: 1 }
+          {
+            title: "Introduction",
+            description: "Basic overview",
+            estimatedHours: 2,
+            lessons: [
+              { title: "What is " + topic + "?", description: "Introduction to the core concepts", estimatedMinutes: 30 },
+              { title: "History and Trends", description: "Evolution of the field", estimatedMinutes: 30 }
+            ]
+          },
+          {
+            title: "Setup",
+            description: "Environment configuration",
+            estimatedHours: 1,
+            lessons: [
+              { title: "Installation Guide", description: "Step-by-step setup", estimatedMinutes: 30 },
+              { title: "Configuration", description: "Setting up your tools", estimatedMinutes: 30 }
+            ]
+          }
         ]
       },
       {
@@ -643,8 +752,24 @@ export async function generateRoadmap(topic: string, duration: string, level: st
         title: "Core Skills",
         description: "Essential techniques",
         topics: [
-          { title: "Key Concepts", description: "Fundamental principles", estimatedHours: 4 },
-          { title: "Practice", description: "Hands-on exercises", estimatedHours: 3 }
+          {
+            title: "Key Concepts",
+            description: "Fundamental principles",
+            estimatedHours: 4,
+            lessons: [
+              { title: "Deep Dive into Basics", description: "Understanding the core", estimatedMinutes: 45 },
+              { title: "Syntax and Structure", description: "How it works in practice", estimatedMinutes: 45 }
+            ]
+          },
+          {
+            title: "Practice",
+            description: "Hands-on exercises",
+            estimatedHours: 3,
+            lessons: [
+              { title: "First Project", description: "Building something simple", estimatedMinutes: 60 },
+              { title: "Intermediate Exercises", description: "Testing your knowledge", estimatedMinutes: 60 }
+            ]
+          }
         ]
       }
     ];

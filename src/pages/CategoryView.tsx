@@ -12,8 +12,13 @@ export default function CategoryView() {
     const { categories, markSubTopicCompleted, upgradeCategory } = useAppStore();
     const [viewMode, setViewMode] = useState<'modules' | 'todolist'>('modules');
     const [isUpgrading, setIsUpgrading] = useState(false);
+    const [unlockedTopics, setUnlockedTopics] = useState<Record<string, boolean>>({});
 
     const category = categories.find((c) => c.id === categoryId);
+
+    const handleUnlock = (topicId: string) => {
+        setUnlockedTopics(prev => ({ ...prev, [topicId]: true }));
+    };
 
     if (!category) return <div className="p-8 text-center text-muted-foreground">Category not found</div>;
 
@@ -38,12 +43,6 @@ export default function CategoryView() {
     const projectedDate = category.projectedFinishDate
         ? new Date(category.projectedFinishDate).toLocaleDateString()
         : new Date(Date.now() + 12096e5).toLocaleDateString();
-
-    const [unlockedTopics, setUnlockedTopics] = useState<Record<string, boolean>>({});
-
-    const handleUnlock = (topicId: string) => {
-        setUnlockedTopics(prev => ({ ...prev, [topicId]: true }));
-    };
 
     return (
         <div className="space-y-8 animate-in fade-in duration-500">
@@ -158,7 +157,7 @@ export default function CategoryView() {
                         const isLocked = isTechnicallyLocked && !unlockedTopics[topic.id];
 
                         return (
-                            <div key={topic.id} className={`relative md:pl-16 group`}>
+                            <div key={topic.id} id={`topic-${topic.id}`} className={`relative md:pl-16 group scroll-mt-20`}>
                                 {/* Timeline Node */}
                                 <div className={`
                                     absolute left-0 top-6 h-14 w-14 rounded-full border-4 hidden md:flex items-center justify-center bg-background z-10 transition-colors

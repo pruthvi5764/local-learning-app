@@ -188,8 +188,14 @@ export function Sidebar({ onNavigate, collapsed, onToggleCollapse }: SidebarProp
                                                     className="w-full justify-start h-7 text-xs text-slate-500 hover:text-slate-900"
                                                 >
                                                     <Link
-                                                        to={`/category/${category.id}/topic/${topic.id}`}
-                                                        onClick={onNavigate}
+                                                        to={`/category/${category.id}#topic-${topic.id}`}
+                                                        onClick={(e) => {
+                                                            onNavigate?.();
+                                                            // Optional: smooth scroll if already on the page
+                                                            if (location.pathname === `/category/${category.id}`) {
+                                                                document.getElementById(`topic-${topic.id}`)?.scrollIntoView({ behavior: 'smooth' });
+                                                            }
+                                                        }}
                                                     >
                                                         {topic.title}
                                                     </Link>
