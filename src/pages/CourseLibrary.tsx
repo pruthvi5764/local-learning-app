@@ -3,7 +3,7 @@ import { useAppStore } from "@/store/useAppStore";
 import { SEO } from "@/components/SEO";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { ArrowLeft, Layout, ArrowRight } from "lucide-react";
+import { ArrowLeft, Layout, ArrowRight, Trash2 } from "lucide-react";
 import type { Category, Topic } from "@/types";
 import { CreateCourseDialog } from "@/components/CreateCourseDialog";
 
@@ -88,7 +88,22 @@ export default function CourseLibrary() {
                         className="group relative bg-white/[0.03] border border-white/5 rounded-xl p-5 hover:bg-white/[0.06] hover:border-white/10 transition-all cursor-pointer overflow-hidden shadow-sm"
                     >
                         {/* Status Badge */}
-                        <div className="absolute top-3 right-3 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <div className="absolute top-3 right-3 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-2">
+                            {item.isRoadmap && (
+                                <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-6 w-6 text-slate-500 hover:text-red-400 hover:bg-red-500/10 rounded-full"
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        if (confirm(`Are you sure you want to delete the "${item.title}" roadmap?`)) {
+                                            useAppStore.getState().removeCategory(item.id);
+                                        }
+                                    }}
+                                >
+                                    <Trash2 className="h-3 w-3" />
+                                </Button>
+                            )}
                             <div className="bg-indigo-500/10 text-indigo-400 text-[8px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full border border-indigo-500/20 backdrop-blur-sm">
                                 {item.isRoadmap ? `${item.totalTopics} MODULES` : 'OPEN PATH'}
                             </div>

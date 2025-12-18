@@ -18,9 +18,11 @@ interface RoomAnalysisPanelProps {
 export function RoomAnalysisPanel({ messages, onClose, onAddTask }: RoomAnalysisPanelProps) {
     const [isAnalyzing, setIsAnalyzing] = useState(false);
     const [result, setResult] = useState<RoomAnalysisResult | null>(null);
+    const [error, setError] = useState<string | null>(null);
 
     const handleAnalyze = async () => {
         setIsAnalyzing(true);
+        setError(null);
         try {
             // Mock user interests for now, ideally fetch from profile
             const interests = ["React", "Frontend", "UI/UX"];
@@ -30,6 +32,7 @@ export function RoomAnalysisPanel({ messages, onClose, onAddTask }: RoomAnalysis
             setResult(data);
         } catch (err) {
             console.error(err);
+            setError("Failed to analyze room session. Please check your connection and try again.");
         } finally {
             setIsAnalyzing(false);
         }
@@ -72,6 +75,23 @@ export function RoomAnalysisPanel({ messages, onClose, onAddTask }: RoomAnalysis
                         <p className="text-sm text-muted-foreground animate-pulse">
                             Reading room context...
                         </p>
+                    </div>
+                )}
+
+                {error && (
+                    <div className="flex flex-col items-center justify-center h-64 text-center space-y-4">
+                        <div className="bg-red-500/10 p-4 rounded-full border border-red-500/20">
+                            <X className="h-8 w-8 text-red-400" />
+                        </div>
+                        <div className="space-y-2">
+                            <h4 className="font-semibold text-white">Analysis Failed</h4>
+                            <p className="text-xs text-red-400/80 px-4">
+                                {error}
+                            </p>
+                        </div>
+                        <Button onClick={handleAnalyze} variant="outline" className="border-white/10 text-white hover:bg-white/5">
+                            Try Again
+                        </Button>
                     </div>
                 )}
 

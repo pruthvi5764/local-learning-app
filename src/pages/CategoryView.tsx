@@ -1,15 +1,16 @@
-import { useParams, Link } from "react-router-dom";
+import { useParams, Link, useNavigate } from "react-router-dom";
 import { useAppStore } from "@/store/useAppStore";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
-import { CheckCircle, PlayCircle, Clock, ArrowLeft, Calendar, List, GraduationCap, Map, Lock, Unlock, Sparkles, Check, Loader2, Grid } from "lucide-react";
+import { CheckCircle, PlayCircle, Clock, ArrowLeft, Calendar, List, GraduationCap, Map, Lock, Unlock, Sparkles, Check, Loader2, Grid, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 
 export default function CategoryView() {
     const { categoryId } = useParams();
-    const { categories, markSubTopicCompleted, upgradeCategory } = useAppStore();
+    const navigate = useNavigate();
+    const { categories, markSubTopicCompleted, removeCategory, upgradeCategory } = useAppStore();
     const [viewMode, setViewMode] = useState<'modules' | 'todolist'>('modules');
     const [isUpgrading, setIsUpgrading] = useState(false);
     const [unlockedTopics, setUnlockedTopics] = useState<Record<string, boolean>>({});
@@ -73,6 +74,20 @@ export default function CategoryView() {
                                     </Badge>
                                     <span>•</span>
                                     <span>{completedModules}/{totalModules} Modules</span>
+                                    <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        className="h-6 px-2 text-muted-foreground hover:text-red-400 hover:bg-red-500/10 ml-2"
+                                        onClick={() => {
+                                            if (confirm(`Are you sure you want to delete the "${category.title}" roadmap?`)) {
+                                                removeCategory(category.id);
+                                                navigate('/');
+                                            }
+                                        }}
+                                    >
+                                        <Trash2 className="h-3 w-3 mr-1.5" />
+                                        Delete
+                                    </Button>
                                 </div>
                             </div>
                         </div>

@@ -795,36 +795,63 @@ export interface RoomAnalysisResult {
   topicsDiscussed: string[];
   suggestedResources: string[];
   sentiment: 'positive' | 'neutral' | 'constructive';
+  actionItems: {
+    task: string;
+    reason: string;
+    priority: 'High' | 'Medium' | 'Low';
+    relevantToUser: boolean;
+  }[];
 }
 
-export async function analyzeGroupSession(transcript: string): Promise<RoomAnalysisResult> {
+export async function analyzeGroupSession(
+  messages: any[],
+  userInterests: string[],
+  userRole: string
+): Promise<RoomAnalysisResult> {
   try {
+    const transcript = messages.map(m => `${m.user}: ${m.text}`).join('\n');
+
     const prompt = `Analyze this study group session transcript:
-    "${transcript.substring(0, 1000)}..." (truncated)
+    "${transcript.substring(0, 2000)}..." (truncated)
+    
+    User Context:
+    Role: ${userRole}
+    Interests: ${userInterests.join(', ')}
     
     Provide:
-    1. A brief summary
-    2. List of key topics discussed
-    3. Suggested learning resources (generic titles)
-    4. Overall sentiment
+    1. A brief summary of the conversation.
+    2. List of key topics discussed.
+    3. Suggested learning resources (generic titles).
+    4. Overall sentiment of the room.
+    5. Specific Action Items/Tasks. For each task, indicate if it's "relevantToUser" based on their Role/Interests.
     
     Return STRICT JSON:
     {
       "summary": "...",
       "topicsDiscussed": ["..."],
       "suggestedResources": ["..."],
-      "sentiment": "positive"
+      "sentiment": "positive",
+      "actionItems": [
+        {
+          "task": "Task title",
+          "reason": "Why this is a good task",
+          "priority": "High/Medium/Low",
+          "relevantToUser": true/false
+        }
+      ]
     }`;
 
     const response = await generateWithFallback(prompt, { provider: 'groq', model: 'llama-3.1-8b-instant' });
     const cleanJson = response.replace(/```json/g, '').replace(/```/g, '').trim();
     return JSON.parse(cleanJson);
   } catch (error) {
+    console.error("Room Analysis Error:", error);
     return {
-      summary: "Session analysis unavailable.",
+      summary: "Session analysis unavailable due to a connection error.",
       topicsDiscussed: ["General Discussion"],
       suggestedResources: [],
-      sentiment: "neutral"
+      sentiment: "neutral",
+      actionItems: []
     };
   }
 }
