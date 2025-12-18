@@ -68,19 +68,25 @@ export function CreateCourseDialog({ trigger, className }: CreateCourseDialogPro
                                 id: `${level.id}-topic-${topicIndex}-lesson-1`,
                                 title: `Introduction to ${t.title}`,
                                 description: `Learn the basics of ${t.title}`,
-                                estimatedHours: Math.ceil((t.estimatedHours || 2) / 3)
+                                estimatedMinutes: Math.ceil((t.estimatedHours || 2) * 20), // Convert hours to minutes
+                                isCompleted: false,
+                                type: 'explanation' as const
                             },
                             {
                                 id: `${level.id}-topic-${topicIndex}-lesson-2`,
                                 title: `Core Concepts`,
                                 description: `Master the fundamental concepts`,
-                                estimatedHours: Math.ceil((t.estimatedHours || 2) / 3)
+                                estimatedMinutes: Math.ceil((t.estimatedHours || 2) * 20),
+                                isCompleted: false,
+                                type: 'explanation' as const
                             },
                             {
                                 id: `${level.id}-topic-${topicIndex}-lesson-3`,
                                 title: `Practical Application`,
                                 description: `Apply what you've learned`,
-                                estimatedHours: Math.ceil((t.estimatedHours || 2) / 3)
+                                estimatedMinutes: Math.ceil((t.estimatedHours || 2) * 20),
+                                isCompleted: false,
+                                type: 'exercise' as const
                             }
                         ],
                         progress: 0
@@ -88,6 +94,10 @@ export function CreateCourseDialog({ trigger, className }: CreateCourseDialogPro
                 ),
                 totalProgress: 0
             };
+
+            console.log("🎯 Generated Category:", newCategory);
+            console.log("📚 Topics count:", newCategory.topics.length);
+            console.log("📖 First topic subtopics:", newCategory.topics[0]?.subtopics);
 
             addCategory(newCategory);
             await syncToCloud();
