@@ -63,7 +63,26 @@ export function CreateCourseDialog({ trigger, className }: CreateCourseDialogPro
                         description: t.description,
                         estimatedHours: t.estimatedHours || 2,
                         moduleTitle: level.title,
-                        subtopics: [],
+                        subtopics: [
+                            {
+                                id: `${level.id}-topic-${topicIndex}-lesson-1`,
+                                title: `Introduction to ${t.title}`,
+                                description: `Learn the basics of ${t.title}`,
+                                estimatedHours: Math.ceil((t.estimatedHours || 2) / 3)
+                            },
+                            {
+                                id: `${level.id}-topic-${topicIndex}-lesson-2`,
+                                title: `Core Concepts`,
+                                description: `Master the fundamental concepts`,
+                                estimatedHours: Math.ceil((t.estimatedHours || 2) / 3)
+                            },
+                            {
+                                id: `${level.id}-topic-${topicIndex}-lesson-3`,
+                                title: `Practical Application`,
+                                description: `Apply what you've learned`,
+                                estimatedHours: Math.ceil((t.estimatedHours || 2) / 3)
+                            }
+                        ],
                         progress: 0
                     }))
                 ),
