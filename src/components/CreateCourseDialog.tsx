@@ -63,14 +63,16 @@ export function CreateCourseDialog({ trigger, className }: CreateCourseDialogPro
                         description: t.description,
                         estimatedHours: t.estimatedHours || 2,
                         moduleTitle: level.title,
-                        subtopics: (t as any).lessons?.map((l: any, lIndex: number) => ({
-                            id: `${level.id}-topic-${topicIndex}-lesson-${lIndex}`,
-                            title: l.title,
-                            description: l.description,
-                            estimatedMinutes: l.estimatedMinutes || 30,
-                            isCompleted: false,
-                            type: (lIndex === (t as any).lessons.length - 1) ? 'exercise' : 'explanation'
-                        })) || [
+                        subtopics: ((t as any).lessons && (t as any).lessons.length > 0)
+                            ? (t as any).lessons.map((l: any, lIndex: number) => ({
+                                id: `${level.id}-topic-${topicIndex}-lesson-${lIndex}`,
+                                title: l.title,
+                                description: l.description,
+                                estimatedMinutes: l.estimatedMinutes || 30,
+                                isCompleted: false,
+                                type: (lIndex === (t as any).lessons.length - 1) ? 'exercise' : 'explanation'
+                            }))
+                            : [
                                 {
                                     id: `${level.id}-topic-${topicIndex}-lesson-0`,
                                     title: `Introduction to ${t.title}`,
