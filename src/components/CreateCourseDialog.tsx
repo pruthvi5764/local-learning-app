@@ -7,6 +7,7 @@ import { generateRoadmap } from "@/lib/ai-service";
 import { useAppStore } from "@/store/useAppStore";
 import { useNavigate } from "react-router-dom";
 import { cn } from "@/lib/utils";
+import type { Category } from "@/types";
 
 interface CreateCourseDialogProps {
     trigger?: React.ReactNode;
@@ -42,10 +43,32 @@ export function CreateCourseDialog({ trigger, className }: CreateCourseDialogPro
         }, 1500);
 
         try {
-            const newCategory = await generateRoadmap(topic, level, {
-                goal: "Self-paced deep learning",
-                timeCommitment: "1 hour per day"
-            });
+            // Call generateRoadmap with correct parameters: (topic, duration, level, goal)
+            const roadmapLevels = await generateRoadmap(
+                topic,
+                "1 month", // duration
+                level,
+                "Self-paced deep learning" // goal
+            );
+
+            // Convert RoadmapLevel[] to Category
+            const newCategory: Category = {
+                id: `roadmap-${Date.now()}`,
+                title: topic,
+                icon: "📚",
+                topics: roadmapLevels.flatMap((level, levelIndex) =>
+                    level.topics.map((t, topicIndex) => ({
+                        id: `${level.id}-topic-${topicIndex}`,
+                        title: t.title,
+                        description: t.description,
+                        estimatedHours: t.estimatedHours || 2,
+                        moduleTitle: level.title,
+                        subtopics: [],
+                        progress: 0
+                    }))
+                ),
+                totalProgress: 0
+            };
 
             addCategory(newCategory);
             await syncToCloud();
