@@ -1,12 +1,14 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { Group, ProjectIdea, Reel, GroupMessage } from '@/types';
+import type { Group, ProjectIdea, Reel, GroupMessage, GroupTask, ProjectFile, Squad } from '@/types';
 import { v4 as uuidv4 } from 'uuid';
+import { searchVideos, searchShorts } from '@/lib/youtube-ai-service';
 
 interface CommunityState {
     groups: Group[];
     projects: ProjectIdea[];
     reels: Reel[];
+    seenVideoIds: string[];
 
     // UI State
     isLoading: boolean;
@@ -38,42 +40,43 @@ interface CommunityState {
 
     groupMessages: Record<string, GroupMessage[]>;
     sendGroupMessage: (groupId: string, message: Omit<GroupMessage, 'id' | 'timestamp' | 'userId' | 'userName' | 'groupId'>) => void;
+
+    // Reels Actions
+    fetchReels: (query: string, append?: boolean) => Promise<void>;
+    markReelSeen: (reelId: string) => void;
+
+    // Task & Repo Actions (Added to fix build)
+    addTask: (groupId: string, task: GroupTask) => void;
+    updateTaskStatus: (groupId: string, taskId: string, status: string) => void;
+    addRepoFile: (groupId: string, file: ProjectFile) => void;
 }
 
-const MOCK_GROUPS: Group[] = [
+const MOCK_SQUADS: Squad[] = [
     {
         id: 'g1',
         name: 'React Builders Club',
+        type: 'study',
         description: 'A community for React developers building real-world projects together.',
         topic: 'React',
         members: 1240,
         isJoined: false,
-        projects: 45
-    },
+        timestamp: Date.now() - 86400000 * 5,
+        projects: 45 // keeping for compat if components use it, though unified Squad covers it
+    } as any,
     {
         id: 'g2',
         name: 'Python AI Lab',
+        type: 'study',
         description: 'Experiments with LLMs, RAG pipelines, and Data Science.',
         topic: 'Python',
         members: 890,
         isJoined: true,
-        projects: 32
-    },
-    {
-        id: 'g3',
-        name: 'System Design Peers',
-        description: 'Mock interviews and architectural deep dives.',
-        topic: 'System Design',
-        members: 2100,
-        isJoined: false,
-        projects: 12
-    }
-];
-
-const MOCK_PROJECTS: ProjectIdea[] = [
+        timestamp: Date.now() - 86400000 * 2,
+    } as any,
     {
         id: 'p1',
-        title: 'AI Travel Planner',
+        name: 'AI Travel Planner',
+        type: 'project',
         description: 'Building a travel itinerary generator using Gemini API and React. Need someone to help with the map integration.',
         authorName: 'Sarah Jenkins',
         tags: ['React', 'AI', 'Maps'],
@@ -82,20 +85,9 @@ const MOCK_PROJECTS: ProjectIdea[] = [
         likes: 24,
         hasLiked: false,
         timestamp: Date.now() - 3600000,
-        groupId: 'g1' // Linked to React Builders
-    },
-    {
-        id: 'p2',
-        title: 'Open Source UI Library',
-        description: 'Creating a accessible component library based on Radix UI. Looking for contributors!',
-        authorName: 'David Code',
-        tags: ['TypeScript', 'Design System'],
-        lookingFor: ['Contributors'],
-        spotsLeft: 5,
-        likes: 156,
-        hasLiked: true,
-        timestamp: Date.now() - 86400000,
-        groupId: 'g1' // Linked to React Builders
+        topic: 'React',
+        members: 5,
+        isJoined: false
     }
 ];
 
@@ -103,10 +95,11 @@ const MOCK_REELS: Reel[] = []; // Start empty to enforce "user uploads only"
 
 export const useCommunityStore = create<CommunityState>()(
     persist(
-        (set) => ({
-            groups: MOCK_GROUPS,
-            projects: MOCK_PROJECTS,
+        (set, get) => ({
+            groups: MOCK_SQUADS.filter(s => s.type === 'study'),
+            projects: MOCK_SQUADS.filter(s => s.type === 'project'),
             reels: MOCK_REELS,
+            seenVideoIds: [],
             activeGroupId: null,
             // Live Studio
             isLiveStudioOpen: false,
@@ -175,7 +168,7 @@ export const useCommunityStore = create<CommunityState>()(
             addProject: (projectData) => {
                 set({ isLoading: true, error: null });
                 try {
-                    if (!projectData.title || !projectData.description) {
+                    if (!projectData.name || !projectData.description) {
                         throw new Error("Project title and description are required");
                     }
                     set((state) => ({
@@ -214,6 +207,13 @@ export const useCommunityStore = create<CommunityState>()(
                 } catch (error: any) {
                     set({ error: error.message, isLoading: false });
                 }
+            },
+
+            markReelSeen: (reelId) => {
+                set((state: any) => {
+                    if (state.seenVideoIds.includes(reelId)) return state;
+                    return { seenVideoIds: [...state.seenVideoIds, reelId] };
+                });
             },
 
 
@@ -280,8 +280,78 @@ export const useCommunityStore = create<CommunityState>()(
                 } catch (error: any) {
                     set({ error: error.message, isLoading: false });
                 }
-            }
+            },
 
+            fetchReels: async (query, append = false) => {
+                const { reels, seenVideoIds } = get();
+                set({ isLoading: true });
+                try {
+                    // Use searchShorts for better vertical content
+                    const searchResult = await searchShorts(query, 20); // Fetch more to allow for filtering
+                    if (searchResult && searchResult.videos) {
+                        // Filter out duplicates AND already seen videos
+                        const filteredVideos = searchResult.videos.filter(v =>
+                            !seenVideoIds.includes(v.id) &&
+                            (append ? !reels.some(r => r.id === v.id) : true)
+                        );
+
+                        const newReels: Reel[] = filteredVideos.map(v => ({
+                            id: v.id,
+                            title: v.title,
+                            videoUrl: `https://www.youtube.com/shorts/${v.id}`,
+                            thumbnailUrl: v.thumbnailUrl,
+                            authorName: v.channelTitle,
+                            likes: Math.floor(Math.random() * 500) + 100,
+                            views: (v.viewCount || 1200).toString(),
+                            timestamp: Date.now(),
+                            tags: [],
+                            category: 'General',
+                            description: v.description
+                        }));
+
+                        set({
+                            reels: append ? [...reels, ...newReels] : newReels,
+                            isLoading: false
+                        });
+                    } else {
+                        set({ isLoading: false });
+                    }
+                } catch (err) {
+                    console.error("Failed to fetch reels", err);
+                    set({ isLoading: false });
+                }
+            },
+
+            // --- ADDED ACTIONS ---
+            addTask: (groupId, task) => {
+                set((state) => ({
+                    groups: state.groups.map(g =>
+                        g.id === groupId ? { ...g, tasks: [...(g.tasks || []), task] } : g
+                    )
+                }));
+            },
+
+            updateTaskStatus: (groupId, taskId, status) => {
+                set((state) => ({
+                    groups: state.groups.map(g => {
+                        if (g.id !== groupId || !g.tasks) return g;
+                        return {
+                            ...g,
+                            tasks: g.tasks.map(t =>
+                                t.id === taskId ? { ...t, status } : t
+                            )
+                        };
+                    })
+                }));
+            },
+
+            addRepoFile: (groupId, file) => {
+                set((state) => ({
+                    groups: state.groups.map(g =>
+                        g.id === groupId ? { ...g, files: [...(g.files || []), file] } : g
+                    )
+                }));
+            }
         }),
         {
             name: 'community-storage',
@@ -289,3 +359,4 @@ export const useCommunityStore = create<CommunityState>()(
         }
     )
 );
+

@@ -1,0 +1,2 @@
+﻿src/components/setup/LearnerSetupModal.tsx(69,16): error TS2304: Cannot find name 'learnerProfile'.
+src/components/setup/LearnerSetupModal.tsx(73,9): error TS2304: Cannot find name 'setLearnerProfile'.

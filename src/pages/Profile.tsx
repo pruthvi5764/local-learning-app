@@ -34,9 +34,9 @@ export const Profile = () => {
     };
 
     return (
-        <div className="p-8 space-y-8 animate-in fade-in duration-700 pb-20">
+        <div className="p-0 md:p-8 md:space-y-8 animate-in fade-in duration-700 pb-20">
             {/* Header Section */}
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-2 pt-6 px-4 mb-6 md:mb-0">
                 <h1 className="text-4xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-indigo-400 to-cyan-400">
                     Command Center
                 </h1>
@@ -44,7 +44,7 @@ export const Profile = () => {
             </div>
 
             <Tabs defaultValue="ai" className="space-y-8">
-                <TabsList className="bg-black/40 border border-white/10 p-1">
+                <TabsList className="bg-black/40 border border-white/10 p-1 mx-4 md:mx-0 overflow-x-auto justify-start md:justify-center">
                     <TabsTrigger value="profile" className="data-[state=active]:bg-indigo-500/20 data-[state=active]:text-indigo-300">
                         <User className="w-4 h-4 mr-2" /> Profile
                     </TabsTrigger>

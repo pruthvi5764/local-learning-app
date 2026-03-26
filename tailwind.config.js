@@ -14,6 +14,12 @@ export default {
                 md: 'calc(var(--radius) - 2px)',
                 sm: 'calc(var(--radius) - 4px)'
             },
+            fontFamily: {
+                outfit: ['Outfit', 'sans-serif'],
+                inter: ['Inter', 'sans-serif'],
+                grotesk: ['Space Grotesk', 'sans-serif'],
+                comic: ['Architects Daughter', 'cursive'],
+            },
             colors: {
                 border: "hsl(var(--border))",
                 input: "hsl(var(--input))",

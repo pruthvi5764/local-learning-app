@@ -1,8 +1,28 @@
 
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import type { Category, UserProgress, Badge, LessonContent, Note, VideoFeedback, LearningPlaylist, LanguagePreference } from '../types';
+import type { Category, UserProgress, Badge, LessonContent, VideoFeedback, LearningPlaylist, LanguagePreference, QuizResult, FeedbackSubmission, LearnerProfile } from '../types';
+
 import { generateTopicsForLevel, getDailyQuote } from '@/lib/ai-service';
+
+export interface Note {
+    id: string;
+    topicId: string;
+    content: string;
+    createdAt: number;
+}
+
+
+export interface MindMap {
+    id: string;
+    topic: string; // The title/topic of the map
+    nodes: any[];
+    edges: any[];
+    topicId?: string; // Optional: linked course topic ID
+    data?: any; // Legacy or extra data
+    createdAt: number;
+    updatedAt?: number;
+}
 
 export interface User {
     uid: string;
@@ -11,23 +31,42 @@ export interface User {
     photoURL: string | null;
 }
 
-interface AppState {
+export interface Message {
+    role: 'user' | 'assistant' | 'system';
+    content: string;
+    timestamp: number;
+}
+
+export interface AppState {
     user: User | null;
     setUser: (user: User | null) => void;
 
+    // Dashboard Tour
+    hasSeenDashboardTour: boolean;
+    setHasSeenDashboardTour: (seen: boolean) => void;
+
     categories: Category[];
     userProgress: UserProgress;
+    learnerProfile: LearnerProfile;
     activeCategory: string | null;
     activeTopic: string | null;
+    isAssistantOpen: boolean;
+    toggleAssistant: () => void;
+    vortexChatHistory: Message[];
+    addVortexMessage: (message: Message) => void;
+    clearVortexChatHistory: () => void;
     lessonCache: Record<string, LessonContent>;
+    videoNotesCache: Record<string, { notes: string; transcript: string; generatedAt: number }>;
     notes: Record<string, Note>;
+    handwrittenNotes: Record<string, any>; // New: Persist handwritten notes
+    mindMaps: Record<string, MindMap>; // New: Persist mind maps
+    quizResults: QuizResult[]; // New: Store quiz attempts
     theme: 'light' | 'dark';
     aiSettings: {
-        provider: 'openai' | 'groq' | 'huggingface' | 'gemini';
+        provider: 'openai' | 'groq' | 'gemini';
         apiKey: string; // @deprecated - kept for backward compatibility
         openaiApiKey?: string;
         groqApiKey?: string;
-        huggingfaceApiKey?: string;
         model: string;
         baseUrl?: string;
         youtubeApiKey?: string;
@@ -41,19 +80,23 @@ interface AppState {
     isSetupCompanionOpen: boolean;
     setupCompanionProvider: 'openai' | 'youtube' | null;
     hasGreeted: boolean;
+    mobileViewPreference: 'read' | 'watch';
     dailyQuote: {
         text: string;
         date: string;
     };
 
     setTheme: (theme: 'light' | 'dark') => void;
+    setMobileViewPreference: (mode: 'read' | 'watch') => void;
     setLayoutConfig: (config: LayoutConfig) => void;
     setAISettings: (settings: Partial<AppState['aiSettings']>) => void;
     setActiveCategory: (id: string | null) => void;
     setActiveTopic: (id: string | null) => void;
     setDailyGoal: (minutes: number) => void;
+    setLearnerProfile: (profile: LearnerProfile) => void;
     setHasGreeted: (value: boolean) => void;
     refreshDailyQuote: () => Promise<void>;
+    updateTopicMode: (categoryId: string, topicId: string, mode: 'concise' | 'deep') => void;
 
     // Enhancement actions
     addVideoFeedback: (feedback: VideoFeedback) => void;
@@ -63,22 +106,36 @@ interface AppState {
     openSetupCompanion: (provider?: 'openai' | 'youtube') => void;
     closeSetupCompanion: () => void;
 
+    // Doubt Resolver State
+    isDoubtResolverOpen: boolean;
+    openDoubtResolver: () => void;
+    closeDoubtResolver: () => void;
+
     addCategory: (category: Category) => void;
     removeCategory: (categoryId: string) => void;
     markSubTopicCompleted: (categoryId: string, topicId: string, subTopicId: string) => void;
     updateLearningTime: (minutes: number) => void;
     addXP: (amount: number) => void;
-    cacheLesson: (topicId: string, content: string, videoId?: string) => void;
-    clearLessonCache: (topicId?: string) => void;
     saveNote: (topicId: string, content: string) => void;
+    saveHandwrittenNote: (topicId: string, data: any) => void;
+    saveMindMap: (mindMap: MindMap) => void;
+    deleteMindMap: (id: string) => void;
+    saveQuizResult: (result: QuizResult) => void; // New
     logTime: (categoryId: string, topicId: string, subTopicId: string, minutes: number) => void;
-    createQuickNote: (topic: string) => { categoryId: string, topicId: string, subTopicId: string };
+    createQuickNote: (topic: string, mode?: 'concise' | 'deep') => { categoryId: string, topicId: string, subTopicId: string };
     clearQuickNotes: () => void;
     upgradeCategory: (categoryId: string) => Promise<void>;
+    cacheLesson: (key: string, content: LessonContent) => void;
+    cacheVideoNotes: (videoId: string, notes: string, transcript: string) => void;
+    clearLessonCache: (topicId?: string) => void;
 
-
-    loadFromCloud: (uid: string) => Promise<void>;
+    loadFromCloud: (user: User) => Promise<void>;
     syncToCloud: () => Promise<void>;
+
+    // Feedback Store (Local)
+    feedbackSubmissions: FeedbackSubmission[];
+    addFeedback: (feedback: FeedbackSubmission) => void;
+    resolveFeedback: (id: string) => void;
 }
 
 export type LayoutMode = 'grid' | 'stack' | 'minimal' | 'dense';
@@ -152,10 +209,12 @@ const initialUserProgress: UserProgress = {
     xp: 0,
     level: 1,
     badges: [],
-    dailyGoalMinutes: 60,
+    completedTopics: [],
     minutesLearnedToday: 0,
+    dailyGoalMinutes: 60,
     streak: 0,
-    lastLoginDate: new Date().toISOString().split('T')[0],
+    recentTopics: [],
+    cognitiveMap: {}
 };
 
 export const useAppStore = create<AppState>()(
@@ -164,12 +223,40 @@ export const useAppStore = create<AppState>()(
             user: null,
             setUser: (user) => set({ user }),
 
+            hasSeenDashboardTour: false,
+            setHasSeenDashboardTour: (seen) => set({ hasSeenDashboardTour: seen }),
+
             categories: initialCategories,
-            userProgress: initialUserProgress,
+            userProgress: {
+                xp: 1250,
+                level: 4,
+                badges: [],
+                completedTopics: [],
+                minutesLearnedToday: 45,
+                dailyGoalMinutes: 60,
+                streak: 12,
+                recentTopics: [],
+                cognitiveMap: {}
+            },
+            learnerProfile: {
+                level: 'beginner',
+                learningStyle: 'reading',
+                weakAreas: [],
+                strengths: [],
+                pace: 'medium',
+                startingLevel: 'beginner',
+                explanationPreference: 'intuition-first',
+                learningPace: 'medium',
+                goalType: 'awareness'
+            },
             activeCategory: null,
             activeTopic: null,
             lessonCache: {},
+            videoNotesCache: {},
             notes: {},
+            handwrittenNotes: {}, // Initialize handwrittenNotes
+            mindMaps: {}, // Initialize mindMaps
+            quizResults: [], // Initialize quizResults
             theme: 'dark',
             layoutConfig: DEFAULT_LAYOUT,
             aiSettings: {
@@ -191,18 +278,80 @@ export const useAppStore = create<AppState>()(
             isSetupCompanionOpen: false,
             setupCompanionProvider: null,
             hasGreeted: false,
+            mobileViewPreference: 'read',
             dailyQuote: {
                 text: "Consistency is the compound interest of self-improvement.",
                 date: ""
             },
+            // Feedback Initial State
+            feedbackSubmissions: [],
 
             setTheme: (theme) => set({ theme }),
+            setMobileViewPreference: (mode) => set({ mobileViewPreference: mode }),
             setLayoutConfig: (config) => set({ layoutConfig: config }),
             setAISettings: (settings) => set((state) => ({
                 aiSettings: { ...state.aiSettings, ...settings }
             })),
-            setActiveCategory: (id) => set({ activeCategory: id }),
-            setActiveTopic: (id) => set({ activeTopic: id }),
+
+            isDoubtResolverOpen: false,
+            openDoubtResolver: () => set({ isDoubtResolverOpen: true }),
+            closeDoubtResolver: () => set({ isDoubtResolverOpen: false }),
+
+            // Global Assistant State
+            isAssistantOpen: false,
+            toggleAssistant: () => set((state) => ({ isAssistantOpen: !state.isAssistantOpen })),
+
+            // Persistent Vortex Chat History
+            vortexChatHistory: [],
+            addVortexMessage: (message) => set((state) => {
+                const newHistory = [...state.vortexChatHistory, message];
+                // Keep last 50 messages to prevent bloat
+                if (newHistory.length > 50) {
+                    return { vortexChatHistory: newHistory.slice(newHistory.length - 50) };
+                }
+                return { vortexChatHistory: newHistory };
+            }),
+            clearVortexChatHistory: () => set({ vortexChatHistory: [] }),
+
+            setActiveCategory: (id) => set((state) => {
+                if (!id) return { activeCategory: id };
+                const now = Date.now();
+                return {
+                    activeCategory: id,
+                    categories: state.categories.map(cat =>
+                        cat.id === id ? { ...cat, lastAccessedAt: now } : cat
+                    )
+                };
+            }),
+            setActiveTopic: (id) => set((state) => {
+                if (!id) return { activeTopic: id };
+                const now = Date.now();
+                let topicTitle = "";
+                const newCategories = state.categories.map(cat => {
+                    const topicIndex = cat.topics.findIndex(t => t.id === id);
+                    if (topicIndex === -1) return cat;
+                    topicTitle = cat.topics[topicIndex].title;
+                    return {
+                        ...cat,
+                        lastAccessedAt: now,
+                        topics: cat.topics.map(t =>
+                            t.id === id ? { ...t, lastAccessedAt: now } : t
+                        )
+                    };
+                });
+
+                let newRecent = [...state.userProgress.recentTopics];
+                if (topicTitle) {
+                    newRecent = [{ id, title: topicTitle }, ...newRecent.filter(t => t.id !== id)].slice(0, 5);
+                }
+
+                return {
+                    activeTopic: id,
+                    categories: newCategories,
+                    userProgress: { ...state.userProgress, recentTopics: newRecent }
+                };
+            }),
+            setLearnerProfile: (profile) => set({ learnerProfile: profile }),
             setHasGreeted: (value) => set({ hasGreeted: value }),
             refreshDailyQuote: async () => {
                 const today = new Date().toISOString().split('T')[0];
@@ -216,7 +365,7 @@ export const useAppStore = create<AppState>()(
                         if (error.message.includes('429')) {
                             console.warn('🚦 OpenAI Rate Limit hit. Attempting rapid fallback...');
                         }
-                        console.warn(`⚠️ Attempt failed:`, error.message);
+                        console.warn(`⚠️ Attempt failed: `, error.message);
                     }
                 }
             },
@@ -226,6 +375,22 @@ export const useAppStore = create<AppState>()(
             removeCategory: (categoryId: string) => set((state) => ({
                 categories: state.categories.filter((c) => c.id !== categoryId)
             })),
+
+            updateTopicMode: (categoryId, topicId, mode) => {
+                set((state) => ({
+                    categories: state.categories.map((category) => {
+                        if (category.id !== categoryId) return category;
+                        return {
+                            ...category,
+                            topics: category.topics.map((topic) =>
+                                topic.id === topicId
+                                    ? { ...topic, mode: mode }
+                                    : topic
+                            )
+                        };
+                    })
+                }));
+            },
 
             markSubTopicCompleted: (categoryId, topicId, subTopicId) => {
                 set((state) => {
@@ -248,7 +413,7 @@ export const useAppStore = create<AppState>()(
                                 // Inject Module Mastery Quiz
                                 console.log("🚀 Injecting Module Mastery Quiz!");
                                 newSubtopics.push({
-                                    id: `quiz-module-${topic.id}-${Date.now()}`,
+                                    id: `quiz - module - ${topic.id} -${Date.now()} `,
                                     title: "Module Mastery Quiz",
                                     isCompleted: false,
                                     type: 'quiz',
@@ -261,7 +426,7 @@ export const useAppStore = create<AppState>()(
                             const completedCount = newSubtopics.filter((s) => s.isCompleted).length;
                             const progress = Math.round((completedCount / newSubtopics.length) * 100);
 
-                            return { ...topic, subtopics: newSubtopics, progress };
+                            return { ...topic, subtopics: newSubtopics, progress, lastAccessedAt: Date.now() };
                         });
 
                         // --- GRAND EXAM INJECTION LOGIC ---
@@ -294,7 +459,7 @@ export const useAppStore = create<AppState>()(
                         const totalTopicProgress = newTopics.reduce((acc, t) => acc + t.progress, 0);
                         const totalProgress = Math.round(totalTopicProgress / newTopics.length);
 
-                        return { ...category, topics: newTopics, totalProgress };
+                        return { ...category, topics: newTopics, totalProgress, lastAccessedAt: Date.now() };
                     });
 
                     // Add XP
@@ -328,7 +493,6 @@ export const useAppStore = create<AppState>()(
                     const newCategories = state.categories.map((category) => {
                         if (category.id !== categoryId) return category;
 
-                        // let categoryTimeAdded = false; // Removed unused
                         const newTopics = category.topics.map((topic) => {
                             if (topic.id !== topicId) return topic;
 
@@ -341,14 +505,16 @@ export const useAppStore = create<AppState>()(
                             return {
                                 ...topic,
                                 subtopics: newSubtopics,
-                                totalTimeSpent: (topic.totalTimeSpent || 0) + minutes
+                                totalTimeSpent: (topic.totalTimeSpent || 0) + minutes,
+                                lastAccessedAt: Date.now()
                             };
                         });
 
                         return {
                             ...category,
                             topics: newTopics,
-                            totalTimeSpent: (category.totalTimeSpent || 0) + minutes
+                            totalTimeSpent: (category.totalTimeSpent || 0) + minutes,
+                            lastAccessedAt: Date.now()
                         };
                     });
 
@@ -363,7 +529,7 @@ export const useAppStore = create<AppState>()(
                 });
             },
 
-            createQuickNote: (topicInput) => {
+            createQuickNote: (topicInput, mode = 'concise') => {
                 const state = get();
                 const quickNotesId = "quick-notes-category";
 
@@ -391,8 +557,9 @@ export const useAppStore = create<AppState>()(
                     title: topicInput,
                     description: "Quick AI generated notes",
                     progress: 0,
-                    estimatedTime: "5 min",
+                    estimatedTime: mode === 'deep' ? "20 min" : "5 min",
                     createdAt: timestamp,
+                    mode: mode, // Store the mode
                     subtopics: [
                         {
                             id: subTopicId,
@@ -413,22 +580,8 @@ export const useAppStore = create<AppState>()(
                     return c;
                 });
 
-                // OPTIMIZATION: Pre-cache the lesson content to prevent heavy AI generation on load
-                // This satisfies "reduce credits of ai" request
-                const simpleContent = `# ${topicInput}\n\n## Quick Notes\n- [ ] Write your key takeaways here...\n- [ ] \n\n> "Simplicity is the ultimate sophistication."`;
-
-                const currentCache = state.lessonCache || {};
                 set({
-                    categories: newCategories,
-                    lessonCache: {
-                        ...currentCache,
-                        [subTopicId]: {
-                            topicId: topicId,
-                            markdown: simpleContent,
-                            videoId: '',
-                            generatedAt: Date.now()
-                        }
-                    }
+                    categories: newCategories
                 });
 
                 return { categoryId: quickNotesId, topicId, subTopicId };
@@ -457,7 +610,7 @@ export const useAppStore = create<AppState>()(
                 else if (currentLevel === 'intermediate') nextLevel = 'advanced';
                 else return; // Already advanced
 
-                console.log(`🚀 Upgrading category ${category.title} to ${nextLevel}`);
+                console.log(`🚀 Upgrading category ${category.title} to ${nextLevel} `);
 
                 try {
                     const newTopics = await generateTopicsForLevel(category.title, nextLevel);
@@ -480,6 +633,24 @@ export const useAppStore = create<AppState>()(
                     console.error("Failed to upgrade category:", error);
                 }
             },
+
+            saveQuizResult: (result) => set((state) => {
+                const currentMastery = state.userProgress.cognitiveMap[result.topicId] || 0.5;
+                // Weighted moving average: 70% current mastery, 30% new result (percentage/100)
+                const performance = result.percentage / 100;
+                const newMastery = (currentMastery * 0.7) + (performance * 0.3);
+
+                return {
+                    quizResults: [result, ...state.quizResults].slice(0, 100), // Keep last 100
+                    userProgress: {
+                        ...state.userProgress,
+                        cognitiveMap: {
+                            ...state.userProgress.cognitiveMap,
+                            [result.topicId]: Math.min(1, Math.max(0, newMastery))
+                        }
+                    }
+                };
+            }),
 
             updateLearningTime: (minutes) => {
                 set((state) => ({
@@ -506,21 +677,25 @@ export const useAppStore = create<AppState>()(
                 }));
             },
 
-            cacheLesson: (topicId, content, videoId) => {
+            cacheLesson: (topicId: string, content: any) => {
                 set((state) => ({
                     lessonCache: {
                         ...state.lessonCache,
-                        [topicId]: {
-                            topicId,
-                            markdown: content,
-                            videoId: videoId || null,
-                            generatedAt: Date.now()
-                        }
+                        [topicId]: { ...content, topicId, generatedAt: Date.now() }
                     }
                 }));
             },
 
-            clearLessonCache: (topicId) => {
+            cacheVideoNotes: (videoId: string, notes: string, transcript: string) => {
+                set((state) => ({
+                    videoNotesCache: {
+                        ...state.videoNotesCache,
+                        [videoId]: { notes, transcript, generatedAt: Date.now() }
+                    }
+                }));
+            },
+
+            clearLessonCache: (topicId: string) => {
                 set((state) => {
                     if (topicId) {
                         // Clear specific lesson
@@ -547,12 +722,45 @@ export const useAppStore = create<AppState>()(
                 }));
             },
 
-            loadFromCloud: async (uid: string) => {
+            saveHandwrittenNote: (topicId, data) => {
+                set((state) => ({
+                    handwrittenNotes: {
+                        ...state.handwrittenNotes,
+                        [topicId]: data
+                    }
+                }));
+            },
+
+            saveMindMap: (mindMap) => {
+                set((state) => ({
+                    mindMaps: {
+                        ...state.mindMaps,
+                        [mindMap.id]: mindMap
+                    }
+                }));
+            },
+
+            deleteMindMap: (id) => {
+                set((state) => {
+                    const { [id]: _, ...rest } = state.mindMaps;
+                    return { mindMaps: rest };
+                });
+            },
+
+
+            loadFromCloud: async (user: User) => {
+                if (!user.email) {
+                    console.warn("☁️ Cloud sync skipped: No email associated with user.");
+                    return;
+                }
+                const persistenceKey = user.email; // Strict Email Only
+                console.log(`☁️ Loading cloud data for: ${persistenceKey}`);
+
                 try {
                     const { doc, getDoc } = await import("firebase/firestore");
                     const { db } = await import("@/lib/firebase");
 
-                    const docRef = doc(db, "users", uid);
+                    const docRef = doc(db, "users", persistenceKey);
                     const docSnap = await getDoc(docRef);
 
                     if (docSnap.exists()) {
@@ -561,7 +769,10 @@ export const useAppStore = create<AppState>()(
                             categories: data.categories || [],
                             userProgress: data.userProgress || initialUserProgress,
                             lessonCache: data.lessonCache || {},
-                            notes: data.notes || {}
+                            videoNotesCache: data.videoNotesCache || {},
+                            notes: data.notes || {},
+                            handwrittenNotes: data.handwrittenNotes || {},
+                            mindMaps: data.savedMindMaps || data.mindMaps || {}
                         });
                     } else {
                         // Keep defaults for new users
@@ -569,7 +780,9 @@ export const useAppStore = create<AppState>()(
                             categories: [],
                             userProgress: initialUserProgress,
                             lessonCache: {},
-                            notes: {}
+                            notes: {},
+                            handwrittenNotes: {},
+                            mindMaps: {}
                         });
                     }
                 } catch (error) {
@@ -577,9 +790,15 @@ export const useAppStore = create<AppState>()(
                 }
             },
 
+            // Sanitize data for Firestore (replaces undefined with null and cleans objects)
             syncToCloud: async () => {
-                const { user, categories, userProgress, lessonCache, notes, videoFeedback, learningPlaylists, languagePreference } = get();
-                if (!user) return;
+                const { user, categories, userProgress, lessonCache, notes, handwrittenNotes, mindMaps, videoFeedback, learningPlaylists, languagePreference } = get();
+                if (!user || !user.email) { // Strict Email Check
+                    if (user && !user.email) console.warn("☁️ Cloud sync skipped: No email found.");
+                    return;
+                }
+
+                const persistenceKey = user.email; // Strict Email Only
 
                 try {
                     const { doc, setDoc } = await import("firebase/firestore");
@@ -623,11 +842,15 @@ export const useAppStore = create<AppState>()(
                         }
                     };
 
-                    await setDoc(doc(db, "users", user.uid), {
+                    await setDoc(doc(db, "users", persistenceKey), {
+                        email: user.email, // Store email for reference
+                        // uid removed as requested
                         categories: sanitize(categories),
                         userProgress: sanitize(userProgress),
                         lessonCache: sanitize(lessonCache),
                         notes: sanitize(notes),
+                        handwrittenNotes: sanitize(handwrittenNotes),
+                        savedMindMaps: sanitize(mindMaps), // Map to savedMindMaps for backward compatibility if needed, or just mindMaps
                         videoFeedback: sanitize(videoFeedback),
                         learningPlaylists: sanitize(learningPlaylists),
                         languagePreference: sanitize(languagePreference),
@@ -658,7 +881,6 @@ export const useAppStore = create<AppState>()(
                 set((state) => ({
                     learningPlaylists: state.learningPlaylists.map(playlist => {
                         if (playlist.id !== playlistId) return playlist;
-
                         const updatedVideos = playlist.videos.map(video =>
                             video.videoId === videoId ? { ...video, isCompleted: completed } : video
                         );
@@ -674,6 +896,8 @@ export const useAppStore = create<AppState>()(
                 }));
             },
 
+
+
             setLanguagePreference: (preference) => {
                 set((state) => ({
                     languagePreference: { ...state.languagePreference, ...preference }
@@ -681,25 +905,32 @@ export const useAppStore = create<AppState>()(
             },
             openSetupCompanion: (provider) => set({ isSetupCompanionOpen: true, setupCompanionProvider: provider || null }),
             closeSetupCompanion: () => set({ isSetupCompanionOpen: false, setupCompanionProvider: null }),
+
+
+            // Feedback Actions
+            addFeedback: (feedback) => set((state) => ({
+                feedbackSubmissions: [feedback, ...state.feedbackSubmissions]
+            })),
+            resolveFeedback: (id) => set((state) => ({
+                feedbackSubmissions: state.feedbackSubmissions.map(f =>
+                    f.id === id ? { ...f, status: 'resolved' } : f
+                )
+            })),
         }),
         {
             name: 'learning-app-storage',
             storage: createJSONStorage(() => localStorage),
-            version: 7, // Increment version to force potential migration if needed
+            version: 7,
             migrate: (persistedState: any, _version: number) => {
                 let state = persistedState as AppState;
-                /* MIGRATION LOGIC REPLACEMENT:
-                   To fully respect the user's sketch, we will FORCE the new layout order
-                   regardless of previous state for the 'default' theme.
-                */
                 const targetOrder = ['welcome', 'quick_note', 'mind_map', 'my_learnings', 'courses', 'daily_goal', 'badges', 'motivation'];
 
                 let newLayout = state.layoutConfig || DEFAULT_LAYOUT;
 
-                // If using default theme, enforce the new structure
                 if (newLayout.theme === 'default') {
                     newLayout = {
                         ...newLayout,
+                        mode: 'grid',
                         widgets: targetOrder as WidgetType[]
                     };
                 }
@@ -707,29 +938,20 @@ export const useAppStore = create<AppState>()(
                 return {
                     ...state,
                     layoutConfig: newLayout,
-                    // Ensure AI settings consistency
-                    aiSettings: state.aiSettings || { provider: 'huggingface', apiKey: '', model: 'mistralai/Mistral-7B-Instruct-v0.2' }
+                    mindMaps: state.mindMaps || {},
+                    quizResults: state.quizResults || [],
+                    videoFeedback: state.videoFeedback || {},
+                    learningPlaylists: state.learningPlaylists || [],
+                    languagePreference: state.languagePreference || { language: 'en', proficiency: 'intermediate' },
+                    vortexChatHistory: state.vortexChatHistory || [] // Ensure vortexChatHistory exists check
                 };
             },
-            onRehydrateStorage: () => (state) => {
-                // Ensure Layout Consistency on Load
-                if (state && state.layoutConfig && state.layoutConfig.theme === 'default') {
-                    // Double check: if explicit user widgets differ significantly, we still might want to 'fix' them
-                    // based on the sketch request. To be safe/aggressive for the user request:
-                    const desiredWidgets = ['welcome', 'quick_note', 'mind_map', 'my_learnings', 'courses', 'daily_goal', 'badges', 'motivation'];
-
-                    // Simple check: if JSON.stringify matches, do nothing.
-                    // If not, and we missing key items, RESET to desired.
-                    const currentWidgets = state.layoutConfig.widgets;
-                    const missingKeyWidgets = !currentWidgets.includes('my_learnings') || !currentWidgets.includes('mind_map');
-
-                    if (missingKeyWidgets) {
-                        state.setLayoutConfig({
-                            ...state.layoutConfig,
-                            widgets: desiredWidgets as WidgetType[]
-                        });
+            onRehydrateStorage: (state) => {
+                return (state, error) => {
+                    if (error) {
+                        console.error('An error happened during hydration', error);
                     }
-                }
+                };
             }
         }
     )

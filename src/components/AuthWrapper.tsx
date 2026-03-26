@@ -1,0 +1,62 @@
+import { useEffect } from "react";
+import { onAuthStateChanged } from "firebase/auth";
+import { auth } from "@/lib/firebase";
+import { useAppStore } from "@/store/useAppStore";
+
+export const AuthWrapper = ({ children }: { children: React.ReactNode }) => {
+    const { setUser, loadFromCloud, syncToCloud } = useAppStore();
+
+    // 1. Listen for Auth Changes & Load Data
+    useEffect(() => {
+        const unsubscribe = onAuthStateChanged(auth, async (user) => {
+            if (user) {
+                const { uid, email, displayName, photoURL } = user;
+                const userData = { uid, email, displayName, photoURL };
+                setUser(userData);
+                console.log("☁️ User logged in, loading cloud data...");
+                await loadFromCloud(userData);
+            } else {
+                setUser(null);
+                console.log("👋 User logged out.");
+            }
+        });
+
+        return () => unsubscribe();
+    }, [setUser, loadFromCloud]);
+
+    // 2. Auto-Sync on Store Changes (Debounced)
+    useEffect(() => {
+        const unsubscribeBox = useAppStore.subscribe((state) => {
+            // Check if user is logged in
+            if (state.user) {
+                // We use a simpler debounce here or just call sync
+                // For better performance, we'd use a real debounce, but let's rely on
+                // a simple timeout implementation for now to avoid rapid writes.
+                // However, subscription fires on *every* store change.
+                // A better approach for "save on change" is usually middleware or a dedicated effect with debounce.
+            }
+        });
+
+        // Let's use a simpler approach: A periodic sync or a debounced effect on critical state pieces.
+        // But since the store is large, subscription is best.
+
+        let timeout: any;
+
+        const unsub = useAppStore.subscribe((state, prevState) => {
+            if (state.user) {
+                clearTimeout(timeout);
+                timeout = setTimeout(() => {
+                    console.log("☁️ Syncing changes to cloud...");
+                    syncToCloud();
+                }, 5000); // Sync after 5 seconds of inactivity
+            }
+        });
+
+        return () => {
+            unsub();
+            clearTimeout(timeout);
+        };
+    }, [syncToCloud]);
+
+    return <>{children}</>;
+};

@@ -12,6 +12,8 @@ const getYouTubeApiKey = () => {
 };
 const YOUTUBE_SEARCH_URL = "https://www.googleapis.com/youtube/v3/search";
 const YOUTUBE_VIDEOS_URL = "https://www.googleapis.com/youtube/v3/videos";
+const YOUTUBE_PLAYLIST_ITEMS_URL = "https://www.googleapis.com/youtube/v3/playlistItems";
+const YOUTUBE_PLAYLISTS_URL = "https://www.googleapis.com/youtube/v3/playlists";
 
 // Trusted educational channels (prioritized in search)
 const EDUCATIONAL_CHANNELS = [
@@ -47,11 +49,16 @@ export interface VideoSearchResult {
     videos: YouTubeVideo[];
     source: 'api' | 'ai' | 'fallback';
     query: string;
+    nextPageToken?: string;
 }
 
 // --- YouTube Data API Functions ---
 
-async function searchYouTubeAPI(query: string, maxResults: number = 10): Promise<YouTubeVideo[]> {
+// Cache configuration
+const CACHE_DURATION = 60 * 60 * 1000; // 1 hour
+const CACHE_PREFIX = 'video_search_';
+
+async function searchYouTubeAPI(query: string, maxResults: number = 10, duration: string = 'medium', pageToken?: string): Promise<{ videos: YouTubeVideo[], nextPageToken?: string }> {
     const apiKey = getYouTubeApiKey();
     if (!apiKey) {
         throw new Error('YouTube API key not configured');
@@ -63,11 +70,15 @@ async function searchYouTubeAPI(query: string, maxResults: number = 10): Promise
         type: 'video',
         maxResults: maxResults.toString(),
         order: 'relevance',
-        videoDuration: 'medium', // 4-20 minutes
+        videoDuration: duration, // Use the passed duration
         videoDefinition: 'high',
         videoEmbeddable: 'true',
         key: apiKey,
     });
+
+    if (pageToken) {
+        searchParams.append('pageToken', pageToken);
+    }
 
     const searchResponse = await fetch(`${YOUTUBE_SEARCH_URL}?${searchParams}`);
 
@@ -76,6 +87,11 @@ async function searchYouTubeAPI(query: string, maxResults: number = 10): Promise
     }
 
     const searchData = await searchResponse.json();
+
+    if (!searchData.items || searchData.items.length === 0) {
+        return { videos: [] };
+    }
+
     const videoIds = searchData.items.map((item: any) => item.id.videoId).join(',');
 
     // Get detailed video statistics
@@ -90,8 +106,8 @@ async function searchYouTubeAPI(query: string, maxResults: number = 10): Promise
 
     // Combine search results with statistics
     const videos: YouTubeVideo[] = searchData.items.map((item: any, index: number) => {
-        const stats = videosData.items[index]?.statistics || {};
-        const contentDetails = videosData.items[index]?.contentDetails || {};
+        const stats = videosData.items?.[index]?.statistics || {};
+        const contentDetails = videosData.items?.[index]?.contentDetails || {};
 
         return {
             id: item.id.videoId,
@@ -108,7 +124,77 @@ async function searchYouTubeAPI(query: string, maxResults: number = 10): Promise
         };
     });
 
-    return rankVideos(videos, query);
+    return {
+        videos: rankVideos(videos, query),
+        nextPageToken: searchData.nextPageToken
+    };
+}
+
+async function searchShortsAPI(query: string, maxResults: number = 10, pageToken?: string): Promise<{ videos: YouTubeVideo[], nextPageToken?: string }> {
+    const apiKey = getYouTubeApiKey();
+    if (!apiKey) {
+        throw new Error('YouTube API key not configured');
+    }
+
+    const searchParams = new URLSearchParams({
+        part: 'snippet',
+        q: `${query} #Shorts educational`,
+        type: 'video',
+        maxResults: maxResults.toString(),
+        order: 'relevance',
+        videoDuration: 'short',
+        videoDefinition: 'high',
+        videoEmbeddable: 'true',
+        key: apiKey,
+    });
+
+    if (pageToken) {
+        searchParams.append('pageToken', pageToken);
+    }
+
+    const searchResponse = await fetch(`${YOUTUBE_SEARCH_URL}?${searchParams}`);
+    if (!searchResponse.ok) {
+        throw new Error(`YouTube API error: ${searchResponse.status}`);
+    }
+
+    const searchData = await searchResponse.json();
+    if (!searchData.items || searchData.items.length === 0) {
+        return { videos: [] };
+    }
+
+    const videoIds = searchData.items.map((item: any) => item.id.videoId).join(',');
+    const videosParams = new URLSearchParams({
+        part: 'statistics,contentDetails',
+        id: videoIds,
+        key: apiKey,
+    });
+
+    const videosResponse = await fetch(`${YOUTUBE_VIDEOS_URL}?${videosParams}`);
+    const videosData = await videosResponse.json();
+
+    const videos: YouTubeVideo[] = searchData.items.map((item: any, index: number) => {
+        const stats = videosData.items?.[index]?.statistics || {};
+        const contentDetails = videosData.items?.[index]?.contentDetails || {};
+
+        return {
+            id: item.id.videoId,
+            title: item.snippet.title,
+            description: item.snippet.description,
+            channelTitle: item.snippet.channelTitle,
+            channelId: item.snippet.channelId,
+            thumbnailUrl: item.snippet.thumbnails.high?.url || item.snippet.thumbnails.default.url,
+            publishedAt: item.snippet.publishedAt,
+            viewCount: parseInt(stats.viewCount || '0'),
+            likeCount: parseInt(stats.likeCount || '0'),
+            duration: contentDetails.duration,
+            relevanceScore: 0
+        };
+    });
+
+    return {
+        videos: rankVideos(videos, query),
+        nextPageToken: searchData.nextPageToken
+    };
 }
 
 // --- AI-Powered Video Recommendation ---
@@ -213,7 +299,8 @@ export async function getVideoForTopic(topic: string): Promise<string> {
     try {
         if (apiKey) {
             console.log('🔍 Step 1: Fetching candidate videos via YouTube API...');
-            candidateVideos = await searchYouTubeAPI(topic, 10); // Fetch top 10 candidates
+            const result = await searchYouTubeAPI(topic, 10); // Fetch top 10 candidates
+            candidateVideos = result.videos;
             console.log(`✅ Found ${candidateVideos.length} candidates.`);
         }
     } catch (error) {
@@ -306,42 +393,230 @@ ${videoListFormatted}
  * Search for multiple videos on a topic
  * Returns detailed video information with ranking
  */
-export async function searchVideos(topic: string, maxResults: number = 10): Promise<VideoSearchResult> {
-    console.log('🔍 YouTube AI Service: Searching videos for:', topic);
+export async function searchVideos(topic: string, maxResults: number = 10, duration: string = 'medium', pageToken?: string): Promise<VideoSearchResult> {
+    console.log(`🔍 YouTube AI Service: Searching videos for: ${topic}`);
 
+    // Check cache first (only for non-paginated requests)
+    if (!pageToken) {
+        try {
+            const cacheKey = `${CACHE_PREFIX}${topic}_${maxResults}`;
+            const cached = localStorage.getItem(cacheKey);
+
+            if (cached) {
+                const { data, timestamp } = JSON.parse(cached);
+                const age = Date.now() - timestamp;
+
+                if (age < CACHE_DURATION) {
+                    console.log(`✅ Using cached results for "${topic}" (${Math.floor(age / 1000 / 60)}min old)`);
+                    return data;
+                }
+            }
+        } catch (error) {
+            // Cache read failed, continue to API
+            console.warn('Cache read failed:', error);
+        }
+    }
+
+    // Try YouTube API first
     try {
-        // Try YouTube API first
         const apiKey = getYouTubeApiKey();
         if (apiKey) {
-            const videos = await searchYouTubeAPI(topic, maxResults);
-            return {
-                videos,
-                source: 'api',
-                query: topic,
-            };
+            const { videos, nextPageToken } = await searchYouTubeAPI(topic, maxResults, duration, pageToken);
+
+            if (videos.length > 0) {
+                const result = {
+                    videos,
+                    source: 'api' as const,
+                    query: topic,
+                    nextPageToken
+                };
+
+                // Cache successful results (only for non-paginated)
+                if (!pageToken) {
+                    try {
+                        const cacheKey = `${CACHE_PREFIX}${topic}_${maxResults}`;
+                        localStorage.setItem(cacheKey, JSON.stringify({
+                            data: result,
+                            timestamp: Date.now()
+                        }));
+                    } catch (error) {
+                        // Cache write failed, but we have data so continue
+                        console.warn('Cache write failed:', error);
+                    }
+                }
+
+                return result;
+            }
         }
     } catch (error) {
         console.warn('⚠️ YouTube API search failed:', error);
     }
 
-    // Strategy 2: AI Recommendation - REMOVED strictly to prevent hallucinations
-    // AI cannot reliably guess video IDs without access.
 
-    // Final fallback
+
+
+    // Final fallback: Ensure this object is completely safe for UI rendering
     const videoId = `SEARCH:${topic}`;
     return {
         videos: [{
             id: videoId,
-            title: `Learn ${topic}`,
-            description: 'Curated educational video',
-            channelTitle: 'Educational Content',
-            channelId: '',
-            thumbnailUrl: `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`,
+            title: `Search: ${topic}`,
+            description: 'Start a new search for this topic',
+            channelTitle: 'Search',
+            channelId: 'search',
+            // FORCE generic thumbnail - do not allow any logic that might revert to YouTube
+            thumbnailUrl: 'https://images.unsplash.com/photo-1611162617474-5b21e879e113?w=800&q=80',
             publishedAt: new Date().toISOString(),
+            viewCount: 0,
+            likeCount: 0,
+            duration: '0:00'
         }],
         source: 'fallback',
         query: topic,
     };
+}
+
+export async function searchShorts(topic: string, maxResults: number = 10, pageToken?: string): Promise<VideoSearchResult> {
+    console.log(`🔍 YouTube AI Service: Searching Shorts for: ${topic}`);
+    try {
+        const apiKey = getYouTubeApiKey();
+        if (apiKey) {
+            const { videos, nextPageToken } = await searchShortsAPI(topic, maxResults, pageToken);
+            if (videos.length > 0) {
+                return {
+                    videos,
+                    source: 'api' as const,
+                    query: topic,
+                    nextPageToken
+                };
+            }
+        }
+    } catch (error) {
+        console.warn('⚠️ YouTube Shorts search failed:', error);
+    }
+
+    return {
+        videos: [],
+        source: 'fallback',
+        query: topic,
+    };
+}
+
+// --- Video Notes Function ---
+
+// --- Video Notes Function (POWERED UP) ---
+
+import { generateCurriculumAlignedNotes } from './notesGeneration';
+
+export async function generateVideoNotes(
+    topicTitle: string,
+    videoTitle: string,
+    description: string = "",
+    channel: string = "",
+    comments: string[] = [],
+    transcript: string = ""
+): Promise<string> {
+
+    // 1. ADVANCED PIPELINE (If transcript exists)
+    if (transcript && transcript.length > 500) {
+        console.log("🚀 ACTIVATING ADVANCED NOTES PIPELINE for:", videoTitle);
+        try {
+            const rawNotes = await generateCurriculumAlignedNotes(
+                {
+                    fullText: transcript,
+                    timestamps: [],
+                    language: 'en', // Default to English for now
+                    isAutoGenerated: false // Optimistic assumption
+                },
+                {
+                    moduleTitle: "Video Learning",
+                    topicTitle: topicTitle,
+                    lessonTitle: videoTitle,
+                    lessonObjective: `Understand the core concepts of ${videoTitle} and how they apply to ${topicTitle}.`,
+                    learnerLevel: 'intermediate', // Default for now, could be passed
+                    goalType: 'skill'
+                },
+                {
+                    explanationPreference: 'structure-first',
+                    learningPace: 'medium',
+                    preferredLanguage: 'English'
+                },
+                // Wrapper to match signature: (prompt) => Promise<string>
+                async (prompt: string) => {
+                    return await generateWithFallback(prompt, { provider: 'groq', model: 'llama-3.3-70b-versatile' });
+                }
+            );
+
+            // Convert Structured JSON back to Rich Markdown for the UI
+            // The UI expects a markdown string.
+            return `
+# ${rawNotes.lessonSummary}
+
+## 🔑 Key Concepts
+${rawNotes.keyConcepts.map(c => `- **${c.term}**: ${c.definition}`).join('\n')}
+
+## 📝 In-Depth Explanation
+${rawNotes.explanation}
+
+## 💡 Real-World Examples
+${rawNotes.examples.map(e => `> ${e.description}`).join('\n\n')}
+
+## ⚠️ Common Pitfalls
+${rawNotes.commonConfusions.map(c => `- ${c}`).join('\n')}
+
+## 🚀 Actionable Takeaways
+${rawNotes.keyTakeaways.map(t => `- ${t}`).join('\n')}
+
+---
+*Generated using Curriculum-Aligned Intelligence Engine*
+`.trim();
+
+        } catch (error) {
+            console.error("Advanced pipeline failed, falling back to basic:", error);
+            // Fall through to basic generation below
+        }
+    }
+
+    // 2. FALLBACK / BASIC PIPELINE (No transcript or error)
+    try {
+        const commentsText = comments.length > 0
+            ? `\n\nTOP USER COMMENTS (Use these to verify key points and find timestamps):\n${comments.map(c => `- ${c}`).join('\n')}`
+            : "";
+
+        const transcriptText = transcript.length > 0
+            ? `\n\nFULL VIDEO TRANSCRIPT (Use this for precise, line-by-line analysis):\n"${transcript.substring(0, 30000)}..."`
+            : "\n\n(No Transcript Available)";
+
+        const prompt = `You are an expert AI Video Analyst.
+    
+    TASK: Analyze the following video context and generate a complete, standalone "Video Study Guide".
+    
+    METADATA:
+    - Topic: "${topicTitle}"
+    - Video Title: "${videoTitle}"
+    - Channel: "${channel}"
+    - Video Description/Context: "${description.substring(0, 5000)}"
+    ${commentsText}
+    ${transcriptText}
+    
+    INSTRUCTIONS:
+    1. **Synthesize**: Use the transcript, description, and title to provide deep insights.
+    2. **Bullet Points**: The core of the notes MUST be a detailed, bulleted list of "Important Points".
+    3. **Structure**:
+       - **📺 Video Summary**: A concise 2-sentence hook.
+       - **🚀 Important Points**: A comprehensive list of bullet points covering the most critical concepts, facts, and explanations from the video transcript.
+       - **⏱️ Time-coded Outline**: A chronological breakdown of topics.
+       - **🔑 Key Takeaways**: 3-5 high-level summary points.
+       - **👨‍💻 Technical Details**: Extract any code or logic mentioned.
+    
+    TONE: Professional, insightful, and strictly educational. Use Markdown.
+    
+    GENERATE NOTES NOW.`;
+
+        return await generateWithFallback(prompt, { provider: 'groq', model: 'llama-3.1-8b-instant' });
+    } catch (error) {
+        return "## AI Notes\n\n*Unable to generate video-specific notes at this time.*";
+    }
 }
 
 /**
@@ -349,38 +624,157 @@ export async function searchVideos(topic: string, maxResults: number = 10): Prom
  */
 export async function getVideoMetadata(videoId: string): Promise<YouTubeVideo | null> {
     const apiKey = getYouTubeApiKey();
-    if (!apiKey) {
-        return null;
-    }
 
-    try {
-        const params = new URLSearchParams({
-            part: 'snippet,statistics,contentDetails',
-            id: videoId,
-            key: apiKey,
-        });
+    if (apiKey) {
+        try {
+            const params = new URLSearchParams({
+                part: 'snippet,statistics,contentDetails',
+                id: videoId,
+                key: apiKey,
+            });
 
-        const response = await fetch(`${YOUTUBE_VIDEOS_URL}?${params}`);
-        const data = await response.json();
+            const response = await fetch(`${YOUTUBE_VIDEOS_URL}?${params}`);
+            const data = await response.json();
 
-        if (data.items && data.items.length > 0) {
-            const item = data.items[0];
-            return {
-                id: item.id,
-                title: item.snippet.title,
-                description: item.snippet.description,
-                channelTitle: item.snippet.channelTitle,
-                channelId: item.snippet.channelId,
-                thumbnailUrl: item.snippet.thumbnails.high?.url || item.snippet.thumbnails.default.url,
-                publishedAt: item.snippet.publishedAt,
-                viewCount: parseInt(item.statistics.viewCount || '0'),
-                likeCount: parseInt(item.statistics.likeCount || '0'),
-                duration: item.contentDetails.duration,
-            };
+            if (data.items && data.items.length > 0) {
+                const item = data.items[0];
+                return {
+                    id: item.id,
+                    title: item.snippet.title,
+                    description: item.snippet.description,
+                    channelTitle: item.snippet.channelTitle,
+                    channelId: item.snippet.channelId,
+                    thumbnailUrl: item.snippet.thumbnails.high?.url || item.snippet.thumbnails.default.url,
+                    publishedAt: item.snippet.publishedAt,
+                    viewCount: parseInt(item.statistics.viewCount || '0'),
+                    likeCount: parseInt(item.statistics.likeCount || '0'),
+                    duration: item.contentDetails.duration,
+                };
+            }
+        } catch (error) {
+            console.error('Failed to get video metadata via API:', error);
         }
-    } catch (error) {
-        console.error('Failed to get video metadata:', error);
     }
 
     return null;
+}
+
+/**
+ * Fetch top comments for context
+ */
+export async function fetchVideoComments(videoId: string): Promise<string[]> {
+    const apiKey = getYouTubeApiKey();
+    if (!apiKey) return [];
+
+    try {
+        const params = new URLSearchParams({
+            part: 'snippet',
+            videoId: videoId,
+            maxResults: '20', // Fetch 20 to get good chance of summaries
+            order: 'relevance',
+            key: apiKey,
+        });
+
+        const response = await fetch(`https://www.googleapis.com/youtube/v3/commentThreads?${params}`);
+        const data = await response.json();
+
+        if (data.items) {
+            return data.items.map((item: any) =>
+                item.snippet.topLevelComment.snippet.textDisplay
+            ).slice(0, 15); // Top 15 reliable comments
+        }
+    } catch (error) {
+        console.warn('Failed to fetch comments:', error);
+    }
+    return [];
+}
+/**
+ * Search for playlists on a topic
+ */
+export async function searchPlaylists(topic: string, maxResults: number = 5): Promise<any[]> {
+    const apiKey = getYouTubeApiKey();
+    if (!apiKey) return [];
+
+    try {
+        const params = new URLSearchParams({
+            part: 'snippet',
+            q: `${topic} course tutorial playlist`,
+            type: 'playlist',
+            maxResults: maxResults.toString(),
+            key: apiKey,
+        });
+
+        const response = await fetch(`${YOUTUBE_SEARCH_URL}?${params}`);
+        const data = await response.json();
+        return data.items || [];
+    } catch (error) {
+        console.error('Playlist search failed:', error);
+        return [];
+    }
+}
+
+/**
+ * Get items (videos) within a playlist
+ */
+export async function getPlaylistItems(playlistId: string, maxResults: number = 20): Promise<YouTubeVideo[]> {
+    const apiKey = getYouTubeApiKey();
+    if (!apiKey) return [];
+
+    try {
+        const params = new URLSearchParams({
+            part: 'snippet,contentDetails',
+            playlistId: playlistId,
+            maxResults: maxResults.toString(),
+            key: apiKey,
+        });
+
+        const response = await fetch(`${YOUTUBE_PLAYLIST_ITEMS_URL}?${params}`);
+        const data = await response.json();
+
+        if (!data.items) return [];
+
+        return data.items.map((item: any) => ({
+            id: item.snippet.resourceId.videoId,
+            title: item.snippet.title,
+            description: item.snippet.description,
+            channelTitle: item.snippet.channelTitle,
+            channelId: item.snippet.channelId,
+            thumbnailUrl: item.snippet.thumbnails.high?.url || item.snippet.thumbnails.default.url,
+            publishedAt: item.snippet.publishedAt,
+            duration: item.contentDetails?.duration // Might be missing here, need video details for full info
+        }));
+    } catch (error) {
+        console.error('Failed to get playlist items:', error);
+        return [];
+    }
+}
+
+/**
+ * Extract chapters/timestamps from video description
+ */
+export function extractChapters(description: string): { time: number; topic: string }[] {
+    const chapters: { time: number; topic: string }[] = [];
+
+    // Look for patterns like 00:00 - Introduction or (12:34) Topic
+    const lines = description.split('\n');
+    const timestampRegex = /(?:(\d{1,2}):)?(\d{1,2}):(\d{2})/;
+
+    lines.forEach(line => {
+        const match = line.match(timestampRegex);
+        if (match) {
+            const h = match[1] ? parseInt(match[1]) : 0;
+            const m = parseInt(match[2]);
+            const s = parseInt(match[3]);
+            const seconds = h * 3600 + m * 60 + s;
+
+            // Clean up the label by removing the timestamp and leading dashes/punctuation
+            const label = line.replace(timestampRegex, '').replace(/^[\s\-:|.)]+/, '').trim();
+            if (label) {
+                chapters.push({ time: seconds, topic: label });
+            }
+        }
+    });
+
+    // Valid chapters usually start at 0:00 and are in chronological order
+    return chapters.sort((a, b) => a.time - b.time);
 }

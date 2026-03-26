@@ -1,329 +1,268 @@
-import { useParams, Link, useNavigate } from "react-router-dom";
+import { useParams, Link } from "react-router-dom";
 import { useAppStore } from "@/store/useAppStore";
-import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
-import { Progress } from "@/components/ui/progress";
-import { Badge } from "@/components/ui/badge";
-import { CheckCircle, PlayCircle, Clock, ArrowLeft, Calendar, List, GraduationCap, Map, Lock, Unlock, Sparkles, Check, Loader2, Grid, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { ArrowLeft, Clock, CheckCircle2, Download, Loader2 } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { SEO } from "@/components/SEO";
+import { useState, useRef } from "react";
 import { Button } from "@/components/ui/button";
+import { generateLessonContent, generateHandwrittenLayout } from "@/lib/ai-service";
+import { createPDFDoc, addPageToPDF, savePDF } from "@/lib/pdf-service";
+import { HandwrittenNote } from "@/components/HandwrittenNote";
+import { createRoot } from "react-dom/client"; // For off-screen rendering trick
 
 export default function CategoryView() {
     const { categoryId } = useParams();
-    const navigate = useNavigate();
-    const { categories, markSubTopicCompleted, removeCategory, upgradeCategory } = useAppStore();
-    const [viewMode, setViewMode] = useState<'modules' | 'todolist'>('modules');
-    const [isUpgrading, setIsUpgrading] = useState(false);
-    const [unlockedTopics, setUnlockedTopics] = useState<Record<string, boolean>>({});
+    const { categories } = useAppStore();
 
     const category = categories.find((c) => c.id === categoryId);
 
-    const handleUnlock = (topicId: string) => {
-        setUnlockedTopics(prev => ({ ...prev, [topicId]: true }));
+    // PDF Generation State
+    const [isGeneratingPDF, setIsGeneratingPDF] = useState(false);
+    const [pdfProgress, setPdfProgress] = useState("");
+    const pdfContainerRef = useRef<HTMLDivElement>(null);
+
+    if (!category) return <div className="p-8 text-center text-slate-500">Category not found</div>;
+
+    const handleDownloadNotebook = async () => {
+        if (!category || !pdfContainerRef.current) return;
+
+        try {
+            setIsGeneratingPDF(true);
+            const doc = createPDFDoc();
+            let pageCount = 0;
+
+            // Collect all lessons
+            const allLessons: { topic: string; subtopic: any }[] = [];
+            category.topics.forEach(t => {
+                t.subtopics?.forEach(s => {
+                    allLessons.push({ topic: t.title, subtopic: s });
+                });
+            });
+
+            for (let i = 0; i < allLessons.length; i++) {
+                const { topic, subtopic } = allLessons[i];
+                setPdfProgress(`Generating note for: ${subtopic.title} (${i + 1}/${allLessons.length})...`);
+
+                // 1. Get Content (Mock check or generate)
+                // ideally we check cache, but for now we regenerate to ensure fresh layout or just pass title if simple
+                // optimizing: generate content only if needed. 
+                // leveraging existing generateLessonContent logic which is fast-ish.
+                const lessonContent = await generateLessonContent(topic, subtopic.title, category.level || 'Intermediate');
+
+                // 2. Generate Layout
+                const layout = await generateHandwrittenLayout(
+                    typeof lessonContent === 'string' ? lessonContent : (lessonContent.sections?.map((s: any) => s.content).join('\n') || "")
+                );
+
+                // 3. Render off-screen (React 18 way or just simple portal)
+                // We use a temporary mount point in our hidden ref
+                // Setting state here causes re-renders of the whole page which is slow.
+                // Instead, we manually render into the hidden div using createRoot for this isolated task
+
+                const mountPoint = document.createElement('div');
+                pdfContainerRef.current.appendChild(mountPoint);
+                const root = createRoot(mountPoint);
+
+                // Wrap in a promise to wait for "rendering" (especially Mermaid)
+                await new Promise<void>((resolve) => {
+                    root.render(
+                        <HandwrittenNote
+                            data={layout}
+                            onClose={() => { }}
+                        // Prop to tell component it's in "PDF Mode" if needed (scrolling fix already applied helps)
+                        />
+                    );
+                    // Wait for Mermaid + DOM
+                    setTimeout(resolve, 2000);
+                });
+
+                // 4. Capture
+                // The HandwrittenNote has 'fixed inset-0'. For PDF capture we need it static.
+                // We might need to override classNames in HandwrittenNote or wrap it.
+                // Hack: We capture looking for the specific inner div class .bg-[#fdfbf7]
+                const noteElement = mountPoint.querySelector('.bg-\\[\\#fdfbf7\\]') as HTMLElement;
+
+                if (noteElement) {
+                    await addPageToPDF(doc, noteElement, pageCount === 0);
+                    pageCount++;
+                }
+
+                // Cleanup
+                root.unmount();
+                mountPoint.remove();
+            }
+
+            setPdfProgress("Finalizing PDF...");
+            savePDF(doc, `${category.title}_Digital_Notebook.pdf`);
+
+        } catch (error) {
+            console.error("PDF Gen Failed", error);
+            alert("Failed to generate PDF. Please try again.");
+        } finally {
+            setIsGeneratingPDF(false);
+            setPdfProgress("");
+        }
     };
-
-    if (!category) return <div className="p-8 text-center text-muted-foreground">Category not found</div>;
-
-    // Calculate generic stats
-    const totalModules = category.topics?.length || 0;
-    const completedModules = category.topics?.filter(t => t.progress === 100).length || 0;
-    const totalLessons = category.topics?.reduce((acc, topic) => acc + (topic.subtopics?.length || 0), 0) || 0;
-    const completedLessons = category.topics?.reduce((acc, topic) =>
-        acc + (topic.subtopics?.filter(s => s.isCompleted).length || 0), 0) || 0;
-
-    // Flatten for To-Do List View
-    const allSubTopics = category.topics?.flatMap(topic => topic.subtopics?.map(sub => ({
-        ...sub,
-        topicTitle: topic.title,
-        topicId: topic.id
-    })) || []) || [];
-
-    const handleToggleTodo = (subTopicId: string, topicId: string) => {
-        markSubTopicCompleted(category.id, topicId, subTopicId);
-    };
-
-    const projectedDate = category.projectedFinishDate
-        ? new Date(category.projectedFinishDate).toLocaleDateString()
-        : new Date(Date.now() + 12096e5).toLocaleDateString();
 
     return (
-        <div className="space-y-8 animate-in fade-in duration-500">
-            {/* Enhanced Header */}
-            <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-primary/10 via-primary/5 to-background border p-8 shadow-sm">
-                <div className="relative z-10">
-                    <div className="flex flex-col md:flex-row gap-6 md:items-start justify-between">
+        <div className="min-h-screen bg-[#000000] text-white p-4 md:p-8">
+            <div className="space-y-8 animate-in fade-in duration-500 max-w-5xl mx-auto">
+                <SEO title={category.title} />
+
+                {/* Hero Header Section */}
+                <div className="relative overflow-hidden rounded-[2.5rem] p-8 md:p-12 mb-8 group min-h-[300px] flex flex-col justify-end">
+                    {/* Background Image */}
+                    <div className="absolute inset-0 z-0">
+                        <img
+                            src={category.imageUrl || `https://image.pollinations.ai/prompt/${encodeURIComponent(category.title)}%20minimal%20abstract%20technology%20wallpaper%20dark%20theme%20quality%204k?width=1200&height=600&nologo=true`}
+                            alt={category.title}
+                            className="w-full h-full object-cover transition-transform duration-1000 group-hover:scale-105"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-[#020617] via-[#020617]/80 to-transparent" />
+                        <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" />
+                    </div>
+
+                    {/* Content */}
+                    <div className="relative z-10 flex flex-col gap-6 md:flex-row md:items-end justify-between">
                         <div className="space-y-4 max-w-2xl">
                             <Link
                                 to="/"
-                                className="inline-flex items-center text-sm font-medium text-muted-foreground hover:text-primary transition-colors hover:translate-x-[-2px] duration-200"
+                                className="inline-flex items-center text-xs font-bold text-white/70 hover:text-white transition-colors bg-white/10 backdrop-blur-md px-3 py-1.5 rounded-lg border border-white/5 hover:bg-white/20"
                             >
-                                <ArrowLeft className="mr-2 h-4 w-4" /> Back to Dashboard
+                                <ArrowLeft className="mr-1 h-3 w-3" /> Dashboard
                             </Link>
 
-                            <div className="space-y-2">
+                            <div className="space-y-1">
+                                <h1 className="text-5xl md:text-7xl font-black tracking-tighter text-white drop-shadow-2xl">
+                                    {category.title.toLowerCase()}
+                                </h1>
                                 <div className="flex items-center gap-3">
-                                    <div className="p-2 rounded-xl bg-primary/10 text-primary">
-                                        <GraduationCap className="h-6 w-6" />
-                                    </div>
-                                    <h1 className="text-4xl font-extrabold tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-foreground to-foreground/70">
-                                        {category.title}
-                                    </h1>
+                                    <span className="bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-xs font-bold px-3 py-1 rounded-full capitalize backdrop-blur-md">
+                                        {category.level || 'Intermediate'}
+                                    </span>
+                                    <span className="flex items-center gap-1.5 text-white/60 text-xs font-mono bg-black/20 px-3 py-1 rounded-full backdrop-blur-md border border-white/5">
+                                        <Clock className="h-3 w-3" />
+                                        {Math.floor((category.totalTimeSpent || 0) / 60)}h {(category.totalTimeSpent || 0) % 60}m Learned
+                                    </span>
                                 </div>
-                                <div className="flex items-center gap-2 text-muted-foreground">
-                                    <Badge variant="secondary" className="bg-background/50 backdrop-blur-sm border-none shadow-sm capitalize">
-                                        {category.level || 'beginner'}
-                                    </Badge>
-                                    <span>•</span>
-                                    <span>{completedModules}/{totalModules} Modules</span>
-                                    <Button
-                                        variant="ghost"
-                                        size="sm"
-                                        className="h-6 px-2 text-muted-foreground hover:text-red-400 hover:bg-red-500/10 ml-2"
-                                        onClick={() => {
-                                            if (confirm(`Are you sure you want to delete the "${category.title}" roadmap?`)) {
-                                                removeCategory(category.id);
-                                                navigate('/');
-                                            }
-                                        }}
-                                    >
-                                        <Trash2 className="h-3 w-3 mr-1.5" />
-                                        Delete
-                                    </Button>
+                            </div>
+
+                            {/* Progress Bar Visual */}
+                            <div className="space-y-2">
+                                <div className="flex justify-between text-xs font-bold text-white/80 uppercase tracking-widest">
+                                    <span>Course Progress</span>
+                                    <span>{category.totalProgress || 0}%</span>
+                                </div>
+                                <div className="h-2 w-full md:w-96 bg-white/10 rounded-full overflow-hidden backdrop-blur-md border border-white/5">
+                                    <div
+                                        className="h-full bg-gradient-to-r from-indigo-500 to-purple-500 rounded-full shadow-[0_0_20px_rgba(99,102,241,0.5)]"
+                                        style={{ width: `${category.totalProgress || 0}%` }}
+                                    />
                                 </div>
                             </div>
                         </div>
 
-                        {/* Smart Tracker Panel */}
-                        <div className="flex gap-3">
-                            <div className="p-4 rounded-2xl bg-card/50 backdrop-blur-sm border shadow-sm">
-                                <div className="flex items-center gap-2 text-xs text-muted-foreground uppercase tracking-wider font-semibold mb-1">
-                                    <Clock className="h-3 w-3" /> Time Invested
-                                </div>
-                                <div className="text-xl font-bold font-mono">
-                                    {Math.floor((category.totalTimeSpent || 0) / 60)}h {(category.totalTimeSpent || 0) % 60}m
-                                </div>
+                        <div className="hidden md:block text-right">
+                            <div className="h-24 w-24 rounded-2xl bg-white/5 backdrop-blur-xl border border-white/10 flex flex-col items-center justify-center gap-1 shadow-2xl">
+                                <span className="text-3xl font-black text-white">{category.totalProgress || 0}%</span>
+                                <span className="text-[10px] font-bold text-white/50 uppercase tracking-widest">Mastery</span>
                             </div>
-                            <div className="p-4 rounded-2xl bg-card/50 backdrop-blur-sm border shadow-sm hidden sm:block">
-                                <div className="flex items-center gap-2 text-xs text-muted-foreground uppercase tracking-wider font-semibold mb-1">
-                                    <Calendar className="h-3 w-3" /> Target Date
-                                </div>
-                                <div className="text-xl font-bold font-mono">
-                                    {projectedDate}
-                                </div>
-                            </div>
-                        </div>
-                    </div>
 
-                    {/* Motivational Quote */}
-                    {category.motivationalQuote && (
-                        <div className="mt-8 p-4 rounded-xl bg-background/40 border border-primary/10 italic text-sm text-muted-foreground max-w-xl">
-                            <span className="text-primary text-lg font-serif mr-2">"</span>
-                            {category.motivationalQuote}
-                            <span className="text-primary text-lg font-serif ml-2">"</span>
+                            <Button
+                                onClick={handleDownloadNotebook}
+                                disabled={isGeneratingPDF}
+                                className="mt-4 w-full bg-orange-500 hover:bg-orange-600 text-white border-0 font-bold tracking-wide shadow-lg shadow-orange-500/20"
+                            >
+                                {isGeneratingPDF ? (
+                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                ) : (
+                                    <Download className="mr-2 h-4 w-4" />
+                                )}
+                                {isGeneratingPDF ? "Compiling..." : "PDF Notebook"}
+                            </Button>
                         </div>
-                    )}
-
-                    <div className="mt-8 space-y-2">
-                        <div className="flex justify-between text-sm font-medium">
-                            <span className="text-primary">{category.totalProgress}% Mastery</span>
-                            <span className="text-muted-foreground">{completedLessons}/{totalLessons} Lessons</span>
-                        </div>
-                        <Progress value={category.totalProgress} className="h-2 rounded-full" />
                     </div>
                 </div>
 
-                {/* Background Decor */}
-                <div className="absolute top-0 right-0 -mt-20 -mr-20 w-80 h-80 bg-primary/5 rounded-full blur-3xl"></div>
-            </div>
-
-            {/* View Toggle */}
-            <div className="flex items-center justify-between">
-                <h2 className="text-2xl font-bold flex items-center gap-2">
-                    {viewMode === 'modules' ? <Map className="h-5 w-5" /> : <List className="h-5 w-5" />}
-                    {viewMode === 'modules' ? 'Learning Path' : 'To-Do List'}
-                </h2>
-                <div className="flex rounded-lg bg-muted p-1">
-                    <Button
-                        variant={viewMode === 'modules' ? 'default' : 'ghost'}
-                        size="sm"
-                        onClick={() => setViewMode('modules')}
-                        className="gap-2 h-8"
-                    >
-                        <Grid className="h-4 w-4" /> Modules
-                    </Button>
-                    <Button
-                        variant={viewMode === 'todolist' ? 'default' : 'ghost'}
-                        size="sm"
-                        onClick={() => setViewMode('todolist')}
-                        className="gap-2 h-8"
-                    >
-                        <List className="h-4 w-4" /> To-Do List
-                    </Button>
-                </div>
-            </div>
-
-            {/* Modules Timeline View */}
-            {viewMode === 'modules' ? (
-                <div className="relative space-y-6 pl-4 md:pl-0">
-                    {/* Vertical Line for Timeline Effect */}
-                    <div className="absolute left-[27px] top-6 bottom-6 w-0.5 bg-border hidden md:block opacity-50"></div>
-
+                {/* Modules / Topics Grid */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                     {category.topics.map((topic, index) => {
-                        const isTechnicallyLocked = index > 0 && category.topics[index - 1].progress < 100 && topic.progress === 0;
-                        const isLocked = isTechnicallyLocked && !unlockedTopics[topic.id];
+                        const isCompleted = topic.progress === 100;
 
                         return (
-                            <div key={topic.id} id={`topic-${topic.id}`} className={`relative md:pl-16 group scroll-mt-20`}>
-                                {/* Timeline Node */}
-                                <div className={`
-                                    absolute left-0 top-6 h-14 w-14 rounded-full border-4 hidden md:flex items-center justify-center bg-background z-10 transition-colors
-                                    ${topic.progress === 100 ? 'border-primary text-primary' : isLocked ? 'border-muted text-muted-foreground' : 'border-primary/30 text-primary'}
-                                `}>
-                                    {topic.progress === 100 ? (
-                                        <CheckCircle className="h-6 w-6" />
-                                    ) : isLocked ? (
-                                        <Lock className="h-5 w-5" />
-                                    ) : (
-                                        <span className="font-bold text-lg">{index + 1}</span>
-                                    )}
-                                </div>
+                            <div
+                                key={topic.id}
+                                id={`topic-${topic.id}`}
+                                className="bg-white/5 backdrop-blur-lg border border-white/10 rounded-[2.5rem] p-8 relative overflow-hidden group hover:bg-white/10 transition-all duration-300 hover:scale-[1.01]"
+                            >
+                                <div className="absolute inset-0 bg-gradient-to-br from-white/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
 
-                                <Card className={`transform transition-all duration-300 ${isLocked ? 'opacity-80 grayscale-[0.5]' : 'hover:shadow-lg hover:-translate-y-1'}`}>
-                                    <CardHeader>
-                                        <div className="flex justify-between items-start">
-                                            <div>
-                                                <CardTitle className="flex items-center gap-2 text-xl">
-                                                    {topic.title}
-                                                </CardTitle>
-                                                <CardDescription className="mt-1">
-                                                    {topic.description}
-                                                </CardDescription>
+                                {/* Decorative background blob */}
+                                <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-500/10 rounded-full blur-3xl -mr-10 -mt-10 pointer-events-none" />
+
+                                <div className="relative z-10">
+                                    <div className="flex items-center justify-between mb-6">
+                                        <div className="h-10 w-10 rounded-2xl bg-white/5 flex items-center justify-center text-white/50 font-bold text-sm border border-white/5 group-hover:bg-indigo-500/20 group-hover:text-indigo-300 transition-colors">
+                                            {isCompleted ? <CheckCircle2 className="h-5 w-5 text-green-400" /> : index + 1}
+                                        </div>
+                                        <div className="bg-black/20 backdrop-blur-md px-3 py-1 rounded-full border border-white/5 text-[10px] uppercase font-bold text-slate-400">
+                                            {topic.subtopics?.length || 0} Lessons
+                                        </div>
+                                    </div>
+
+                                    <div className="mb-6">
+                                        <h2 className="text-xl font-bold text-white mb-2 leading-tight">
+                                            {topic.title}
+                                        </h2>
+                                        <p className="text-slate-400 text-xs leading-relaxed line-clamp-2">
+                                            {topic.description || "Master the core concepts and fundamental principles."}
+                                        </p>
+                                    </div>
+
+                                    {/* Lesson List Preview */}
+                                    <div className="space-y-3">
+                                        {topic.subtopics?.slice(0, 3).map((sub) => (
+                                            <Link
+                                                key={sub.id}
+                                                to={`/category/${categoryId}/topic/${topic.id}/lesson/${sub.id}`}
+                                                className="block"
+                                            >
+                                                <div className="flex items-center gap-3 p-2 -mx-2 rounded-xl hover:bg-white/5 transition-colors group/link">
+                                                    <div className={cn(
+                                                        "h-1.5 w-1.5 rounded-full shrink-0",
+                                                        sub.isCompleted ? "bg-green-500" : "bg-white/20 group-hover/link:bg-indigo-400"
+                                                    )} />
+                                                    <span className={cn(
+                                                        "text-sm font-medium truncate flex-1 transition-colors",
+                                                        sub.isCompleted ? "text-slate-500" : "text-slate-300 group-hover/link:text-white"
+                                                    )}>
+                                                        {sub.title}
+                                                    </span>
+                                                </div>
+                                            </Link>
+                                        ))}
+                                        {topic.subtopics && topic.subtopics.length > 3 && (
+                                            <div className="text-xs text-center text-white/30 pt-2 font-medium">
+                                                + {topic.subtopics.length - 3} more lessons
                                             </div>
-                                            {topic.progress === 100 && (
-                                                <Badge className="bg-green-500 hover:bg-green-600">Completed</Badge>
-                                            )}
-                                            {isLocked && (
-                                                <Button
-                                                    size="sm"
-                                                    variant="secondary"
-                                                    className="h-7 text-xs"
-                                                    onClick={() => handleUnlock(topic.id)}
-                                                >
-                                                    <Unlock className="mr-1 h-3 w-3" />
-                                                    Unlock
-                                                </Button>
-                                            )}
-                                        </div>
-                                    </CardHeader>
-                                    <CardContent>
-                                        <div className={`space-y-2 transition-all duration-500 ${isLocked ? 'blur-sm select-none pointer-events-none' : ''}`}>
-                                            {topic.subtopics?.map((sub) => (
-                                                <Link
-                                                    key={sub.id}
-                                                    to={`/category/${categoryId}/topic/${topic.id}/lesson/${sub.id}`}
-                                                    className="block"
-                                                >
-                                                    <div className={`
-                                                        flex items-center gap-4 p-3 rounded-xl border transition-all duration-200
-                                                        ${sub.isCompleted
-                                                            ? 'bg-green-500/5 border-green-500/20 hover:bg-green-500/10'
-                                                            : 'hover:bg-muted/50 hover:border-primary/30'}
-                                                    `}>
-                                                        <div className={`
-                                                            h-8 w-8 rounded-full flex items-center justify-center shrink-0
-                                                            ${sub.isCompleted ? 'bg-green-500 text-white' : 'bg-secondary text-muted-foreground'}
-                                                        `}>
-                                                            {sub.isCompleted ? <Check className="h-4 w-4" /> : <PlayCircle className="h-4 w-4" />}
-                                                        </div>
-
-                                                        <div className="flex-1 min-w-0">
-                                                            <div className={`font-medium truncate ${sub.isCompleted ? 'text-muted-foreground line-through' : ''}`}>
-                                                                {sub.title}
-                                                            </div>
-                                                        </div>
-
-                                                        <div className="flex items-center text-xs text-muted-foreground bg-secondary/50 px-2 py-1 rounded-md whitespace-nowrap">
-                                                            <Clock className="mr-1 h-3 w-3" />
-                                                            {sub.estimatedMinutes}m
-                                                        </div>
-                                                    </div>
-                                                </Link>
-                                            ))}
-                                        </div>
-                                    </CardContent>
-                                </Card>
+                                        )}
+                                    </div>
+                                </div>
                             </div>
                         );
                     })}
                 </div>
-            ) : (
-                <div className="space-y-4">
-                    {allSubTopics.length === 0 ? (
-                        <div className="text-center py-12 text-muted-foreground">
-                            <List className="h-12 w-12 mx-auto mb-4 opacity-20" />
-                            <p className="text-lg font-medium">No tasks found</p>
-                            <p className="text-sm">Start a new module to see tasks here.</p>
-                        </div>
-                    ) : (
-                        allSubTopics.map((sub) => (
-                            <div key={sub.id} className="flex items-center gap-4 p-4 rounded-xl border bg-card/30 hover:bg-card/50 transition-colors">
-                                <Button
-                                    size="icon"
-                                    variant={sub.isCompleted ? "default" : "outline"}
-                                    className={`h-8 w-8 rounded-full ${sub.isCompleted ? 'bg-green-500 hover:bg-green-600 border-green-500' : ''}`}
-                                    onClick={() => handleToggleTodo(sub.id, sub.topicId)}
-                                >
-                                    {sub.isCompleted && <Check className="h-4 w-4 text-white" />}
-                                </Button>
-                                <div className="flex-1 min-w-0">
-                                    <div className={`font-medium ${sub.isCompleted ? 'line-through text-muted-foreground' : ''}`}>
-                                        {sub.title}
-                                    </div>
-                                    <div className="text-xs text-muted-foreground flex gap-2">
-                                        <Badge variant="secondary" className="text-[10px] h-5 px-1.5">{sub.estimatedMinutes} min</Badge>
-                                        <span>•</span>
-                                        <span>{sub.topicTitle}</span>
-                                    </div>
-                                </div>
-                            </div>
-                        ))
-                    )}
-                </div>
-            )}
+            </div>
 
-            {/* --- NEXT LEVEL UNLOCK --- */}
-            {category.level !== 'advanced' && (
-                <div className="mt-12 p-8 rounded-2xl border border-dashed border-primary/30 bg-primary/5 text-center space-y-4 animate-in fade-in zoom-in duration-700">
-                    <div className="mx-auto w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mb-4">
-                        <Sparkles className="h-8 w-8 text-primary animate-pulse" />
-                    </div>
-                    <h3 className="text-2xl font-bold">
-                        {category.level === 'beginner' ? "Ready for Intermediate?" : "Mastery Awaits"}
-                    </h3>
-                    <p className="text-muted-foreground max-w-md mx-auto">
-                        Want to move ahead? You can generate the {category.level === 'beginner' ? 'Intermediate' : 'Advanced'} curriculum now to continue your journey.
-                    </p>
-                    <Button
-                        size="lg"
-                        className="rounded-full px-8 h-12 text-lg font-bold shadow-xl shadow-primary/20 hover:shadow-primary/40 hover:scale-105 transition-all"
-                        onClick={async () => {
-                            setIsUpgrading(true);
-                            await upgradeCategory(category.id);
-                            setIsUpgrading(false);
-                        }}
-                        disabled={isUpgrading}
-                    >
-                        {isUpgrading ? (
-                            <>
-                                <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-                                Generating Curriculum...
-                            </>
-                        ) : (
-                            <>
-                                <Unlock className="mr-2 h-5 w-5" />
-                                Unlock {category.level === 'beginner' ? 'Intermediate' : 'Advanced'} Level
-                            </>
-                        )}
-                    </Button>
+            {/* Hidden Container for PDF Rendering */}
+            <div ref={pdfContainerRef} className="absolute top-0 left-0 w-[1000px] opacity-0 pointer-events-none z-[-1]" />
+
+            {/* PDF Generation Overlay */}
+            {isGeneratingPDF && (
+                <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex flex-col items-center justify-center text-white">
+                    <Loader2 className="h-12 w-12 text-orange-500 animate-spin mb-4" />
+                    <h2 className="text-2xl font-bold mb-2">Creating Your Digital Notebook</h2>
+                    <p className="text-slate-400 animate-pulse">{pdfProgress}</p>
                 </div>
             )}
         </div>

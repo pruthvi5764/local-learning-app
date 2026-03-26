@@ -1,0 +1,11 @@
+﻿src/components/AITutor/AITutorChat.tsx(231,44): error TS2322: Type '{ children: string; className: string; }' is not assignable to type 'IntrinsicAttributes & Readonly<Options>'.
+src/components/CreatePathDialog.tsx(40,39): error TS2554: Expected 3-4 arguments, but got 2.
+src/components/CreatePathDialog.tsx(41,25): error TS2345: Argument of type 'RoadmapLevel[]' is not assignable to parameter of type 'Category'.
+src/components/Dashboard/Mobile/DashboardTour.tsx(54,13): error TS2339: Property 'hasSeenDashboardTour' does not exist on type 'AppState'.
+src/components/Dashboard/Mobile/DashboardTour.tsx(54,35): error TS2339: Property 'setHasSeenDashboardTour' does not exist on type 'AppState'.
+src/components/ExamCorner/ExamReviewSection.tsx(169,50): error TS2339: Property 'helpfulCount' does not exist on type 'ExamReview'.
+src/components/ExamCorner/PredefinedExamDialog.tsx(24,13): error TS2339: Property 'createPredefinedExam' does not exist on type 'ExamState'.
+src/components/setup/LearnerSetupModal.tsx(16,9): error TS2353: Object literal may only specify known properties, and 'learningPace' does not exist in type 'LearnerProfile | (() => LearnerProfile)'.
+src/lib/captionProcessing.ts(36,13): error TS1294: This syntax is not allowed when 'erasableSyntaxOnly' is enabled.
+src/lib/masterExam.ts(241,13): error TS2353: Object literal may only specify known properties, and 'difficulty' does not exist in type 'MasterExamQuestion'.
+src/lib/scraping-transformers.ts(153,9): error TS2353: Object literal may only specify known properties, and 'analysis' does not exist in type 'PredefinedExamConfig'.

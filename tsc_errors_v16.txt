@@ -1,0 +1,4 @@
+﻿src/components/AITutor/AITutorChat.tsx(232,33): error TS2322: Type '{ className: string; children: string; }' is not assignable to type 'IntrinsicAttributes & Readonly<Options>'.
+src/components/CreatePathDialog.tsx(25,10): error TS1484: 'Category' is a type and must be imported using a type-only import when 'verbatimModuleSyntax' is enabled.
+src/components/setup/LearnerSetupModal.tsx(13,74): error TS2345: Argument of type '{ startingLevel: null; explanationPreference: null; learningPace: null; goalType: null; }' is not assignable to parameter of type 'LearnerProfile | (() => LearnerProfile)'.
+src/lib/scraping-transformers.ts(153,9): error TS2739: Type 'ExamAnalysis' is missing the following properties from type '{ topicDistribution: Map<string, number>; difficultyDistribution: Map<string, number>; patterns: string[]; }': topicDistribution, difficultyDistribution

@@ -10,6 +10,18 @@ export interface SubTopic {
     timeSpent?: number; // minutes
 }
 
+export interface QuizResult {
+    id: string;
+    subTopicId: string;
+    topicId: string;
+    categoryId: string;
+    score: number;
+    totalQuestions: number;
+    percentage: number;
+    timestamp: number;
+    type: string;
+}
+
 export interface Topic {
     id: string;
     title: string;
@@ -21,6 +33,8 @@ export interface Topic {
     prerequisites?: string[];
     totalTimeSpent?: number;
     createdAt?: number;
+    lastAccessedAt?: number;
+    mode?: 'concise' | 'deep';
 }
 
 export interface Category {
@@ -33,13 +47,26 @@ export interface Category {
     totalTimeSpent?: number;
     projectedFinishDate?: string;
     level?: 'beginner' | 'intermediate' | 'advanced';
+    lastAccessedAt?: number;
+    imageUrl?: string;
 }
 
 export interface LessonContent {
     topicId: string;
-    markdown: string;
+    markdown?: string; // Legacy format
+    content?: any; // New structured format (sections array)
     videoId?: string | null;
+    videoContext?: {
+        videoId: string;
+        startTime: number;
+        chapterTitle: string;
+    };
     generatedAt: number;
+    nextLessonBrief?: {
+        suggestedTitle: string;
+        prevContextSummary: string;
+        bridgeInstruction: string;
+    };
 }
 
 export interface Badge {
@@ -54,17 +81,188 @@ export interface UserProgress {
     xp: number;
     level: number;
     badges: string[];
-    dailyGoalMinutes: number;
+    completedTopics: string[];
     minutesLearnedToday: number;
+    dailyGoalMinutes: number;
     streak: number;
-    lastLoginDate: string;
+    recentTopics: { id: string; title: string }[];
+    cognitiveMap: Record<string, number>; // topicId -> mastery (0-1)
 }
+
+// --- AI LOVER SYSTEM TYPES ---
+
+export type LoverArchetype = 'soft' | 'possessive' | 'jealous' | 'tsundere' | 'realistic';
+
+export type RomanceStage =
+    | 'stranger'    // 0: Neutral
+    | 'interest'    // 1: Curious
+    | 'attachment'  // 2: Starting to care
+    | 'possessive'  // 3: Jealousy/Neediness
+    | 'deep_bond'   // Level 80-100 (Established partner)
+    | 'crisis'      // Neglect > 50 (Danger zone)
+    | 'breakup'     // Relationship ended
+    | 'stable'      // Post-Correction stability
+
+    // Wave 4.5: Endings
+    | 'mature_partnership' // Completed Game
+    | 'respectful_distance' // Soft breakup
+    | 'growth_separation'; // "I've outgrown this"d/Over
+
+export interface EmotionMemory {
+    trust: number;       // 0-100
+    neglect: number;     // 0-100
+    reassurance: number; // 0-100 (User saying nice things)
+    jealousy_triggers: number; // Count of distracted behaviors
+    deep_talks: number; // Count of emotional connections
+    patience?: number; // 0-100 Buffer against neglect
+}
+
+export interface LoverProfile {
+    id: string;
+    archetype: LoverArchetype;
+    name: string;
+    stage: RomanceStage;
+    emotions: EmotionMemory;
+    joinedDate: number; // Timestamp
+    lastInteraction: number;
+    relationshipLevel: number; // 0-100
+    mood: LoverMood;
+    secondaryMood?: LoverMood;
+    silentModeUntil?: number;
+    avatar?: string;
+    memories: MemoryEvent[];
+    relationshipArc: RelationshipArc;
+
+    // Wave 4: Agency & Maturity
+    intent?: UserIntent; // User's chosen relationship intent
+    persona?: UserPersona; // AI's perception of the user
+    intensityConsent?: boolean; // Has user consented to high intensity?
+
+    // Wave 5: Legacy & Growth
+    role?: AIRole; // MENTOR -> MUSE -> MIRROR
+    legacyMode?: boolean; // True if user has "transcended" the need for the AI
+    mailbox?: Letter[];
+    lifeIntegration?: {
+        sleep: boolean;
+        goals: boolean;
+        health: boolean;
+    };
+    notificationQueue?: LoverNotification[];
+
+    // Wave 9: Life Simulation (Realism)
+    lifeState?: LoverLifeState;
+
+    // Wave 10: Smart Communication
+    callState?: LoverCallState;
+    notificationHistory?: LoverNotification[]; // Persistent history
+
+    // Evolution Wave 11-15
+    longTermMemory?: Record<string, string>; // Semantic "Facts" about user
+    currentEpisode?: string; // Active narrative storyline
+    emotionalIntensity?: Record<LoverMood, number>; // 0-1.0 intensity blending
+    gallery?: AIPhoto[]; // Simulated photos sent by AI
+}
+
+export interface AIPhoto {
+    id: string;
+    url: string;
+    caption: string;
+    timestamp: number;
+    activityContext?: string;
+}
+
+export type LoverCallState = 'idle' | 'ringing' | 'connected' | 'ended';
+
+export interface LoverLifeState {
+    currentActivity: 'working' | 'sleeping' | 'hobbies' | 'socializing' | 'idle';
+    dailyEvent?: string; // e.g. "argument_with_friend", "received_praise"
+    energyLevel: number; // 0-100
+    lastUpdate: number;
+}
+
+export type UserIntent = 'STRICT' | 'SUPPORTIVE' | 'BALANCED';
+
+export interface LoverNotification {
+    id: string;
+    type: 'HEALTH' | 'SLEEP' | 'STUDY' | 'AFFECTION' | 'SYSTEM' | 'MISSED_CALL' | 'PHOTO' | 'VOICE' | 'TEXT';
+    title: string;
+    message: string;
+    date: number;
+    priority: 'low' | 'medium' | 'high';
+    read: boolean;
+    metadata?: any; // e.g. { duration: 120 } or { imageUrl: '...' }
+}
+
+// Wave 5: Legacy & Growth
+export type AIRole = 'MENTOR' | 'MUSE' | 'MIRROR';
+
+export interface Letter {
+    id: string;
+    type: 'START' | 'BREAKUP' | 'STABILITY' | 'LEGACY';
+    content: string;
+    date: number; // timestamp
+    opened: boolean;
+}
+
+export interface UserPersona {
+    archetype: 'UNSTABLE' | 'DISCIPLINED' | 'RESILIENT' | 'DEPENDABLE';
+    confidence: number; // 0-100
+    consistency: number; // 0-100 (Streak/Attendance ratio)
+}
+
+export interface RelationshipArc {
+    type: 'FRIENDS_TO_LOVERS' | 'ENEMIES_TO_LOVERS' | 'ACADEMIC_RIVALS';
+    phase: number; // 1-5 (Arc progression)
+    trustModifier: number; // Multiplier for trust gains (e.g., 0.7 or 1.2)
+    neglectPenalty: number; // Multiplier for neglect (e.g., 0.8 or 1.4)
+}
+
+export interface MemoryEvent {
+    id: string; // UUID
+    type: 'STUDIED' | 'NEGLECTED' | 'PROMISE_BROKEN' | 'REASSURANCE' | 'DEEP_TALK' | 'DISTRACTED';
+    emotion: 'HURT' | 'PRIDE' | 'RELIEF' | 'JOY' | 'ANXIETY';
+    weight: number; // 0.1 to 1.0 (Impact factor)
+    timestamp: number;
+    description?: string; // Optional context
+}
+
+export type LoverMood =
+    | 'happy'       // Standard positive
+    | 'excited'     // High energy positive
+    | 'calm'        // Neutral/Relaxed
+    | 'anxious'     // Worried (needs reassurance)
+    | 'cold'        // Distant (pre-breakup warning)
+    | 'heartbroken' // Post-breakup sadness
+    | 'jealous';    // Triggered by specific events
+
+export interface MicroEmotion {
+    current: LoverMood;
+    intensity: number; // 0.0 to 1.0
+    lastUpdate: number;
+    blends?: Partial<Record<LoverMood, number>>;
+}
+
 
 export interface Note {
     id: string;
     topicId: string;
     content: string;
     createdAt: number;
+}
+
+export interface Message {
+    id: string;
+    role: 'user' | 'assistant' | 'system' | 'student' | 'tutor';
+    content: string;
+    type: 'text' | 'code' | 'math' | 'image' | 'voice';
+    timestamp: number;
+    helpful?: boolean;
+    attachment?: {
+        type: 'voice' | 'image';
+        url: string;
+    };
+    isTTS?: boolean;
+    source?: 'companion' | 'vortex'; // Added for separating chat histories
 }
 
 export interface AppState {
@@ -86,6 +284,8 @@ export interface AppState {
     addCategory: (category: Category) => void;
     cacheLesson: (topicId: string, content: string) => void;
     saveNote: (topicId: string, content: string) => void;
+    updateTopicMode: (categoryId: string, topicId: string, mode: 'concise' | 'deep') => void;
+    createQuickNote: (topic: string) => { categoryId: string, topicId: string, subTopicId: string };
 }
 
 // YouTube AI Service Types
@@ -107,6 +307,7 @@ export interface VideoSearchResult {
     videos: YouTubeVideo[];
     source: 'api' | 'ai' | 'fallback';
     query: string;
+    nextPageToken?: string;
 }
 
 // Enhancement 1: Video Transcript Analysis
@@ -225,38 +426,47 @@ export interface ProjectFile {
     size?: string;
     content?: string; // For mock purposes, simplistic content
     language?: string; // e.g., 'typescript', 'python'
-    updatedAt: Date;
+    updatedAt?: Date;
+    timestamp?: number;
 }
 
-export interface Group {
-    id: string;
-    name: string;
-    topic: string;
-    description: string;
-    members: number;
-    projects: number;
-    imageUrl?: string;
-    isJoined: boolean;
-    hasRequested?: boolean; // New: User has sent a request
-    joinRequests?: string[]; // New: List of user IDs requesting to join
-    repoName?: string; // New: e.g. "group-name/repo"
-    files?: ProjectFile[]; // New: GitHub-style structure
-}
+export type SquadType = 'study' | 'project';
 
-export interface ProjectIdea {
+export interface GroupTask {
     id: string;
     title: string;
-    description: string;
-    authorName: string;
-    authorAvatar?: string;
-    tags: string[];
-    lookingFor: string[]; // e.g. ["Frontend dev", "Designer"]
-    spotsLeft: number;
-    likes: number;
-    hasLiked: boolean;
-    timestamp: number;
-    groupId?: string; // Link to the actual study group/repo
+    status: string; // 'todo' | 'in-progress' | 'done'
+    assignee: string;
+    priority?: string;
+    due?: string;
 }
+
+export interface Squad {
+    id: string;
+    name: string; // unify title/name to name
+    type: SquadType;
+    description: string;
+    members: number;
+    imageUrl?: string;
+    isJoined: boolean;
+    hasRequested?: boolean;
+    repoName?: string;
+    files?: ProjectFile[];
+    tasks?: GroupTask[];
+    timestamp: number;
+    topic: string; // for filtering
+    authorName?: string; // for projects
+    authorAvatar?: string;
+    tags?: string[];
+    lookingFor?: string[];
+    spotsLeft?: number;
+    likes?: number;
+    hasLiked?: boolean;
+}
+
+// Deprecated in favor of Squad, but kept for legacy compat if needed via aliases
+export type Group = Squad;
+export type ProjectIdea = Squad;
 
 export interface Reel {
     id: string;
@@ -267,6 +477,7 @@ export interface Reel {
     likes: number;
     views: string;
     tags: string[];
+    thumbnailUrl?: string;
     linkedProjectId?: string;
     linkedGroupId?: string;
 }
@@ -284,4 +495,84 @@ export interface GroupMessage {
         url: string;
         type: 'note' | 'video';
     }[];
+}
+
+export interface MindMap {
+    id: string;
+    topic: string;
+    nodes: any[];
+    edges: any[];
+    createdAt: number;
+}
+export interface LearnerProfile {
+    level: 'beginner' | 'intermediate' | 'advanced';
+    learningStyle: 'visual' | 'auditory' | 'reading' | 'kinesthetic';
+    weakAreas: string[];
+    strengths: string[];
+    pace: 'slow' | 'medium' | 'fast';
+    learningPace?: 'slow' | 'medium' | 'fast'; // Added for compatibility
+    goalType?: 'skill' | 'exam' | 'awareness';
+    startingLevel?: 'zero' | 'basic' | 'beginner' | 'intermediate' | 'advanced';
+    explanationPreference?: 'example-first' | 'structure-first' | 'intuition-first';
+}
+
+export interface FeedbackDiagnostics {
+    provider: string;
+    model: string;
+    level: number;
+    hasKey: boolean;
+}
+
+export interface FeedbackSubmission {
+    id: string;
+    name: string;
+    email: string;
+    category: string;
+    message: string;
+    diagnostics: FeedbackDiagnostics;
+    status: 'open' | 'resolved' | 'investigating';
+    timestamp: number;
+}
+
+// --- UNDERSTANDING TOOL TYPES ---
+
+export type StudyMode = 'COMIC' | 'MIND_MAP' | 'NOTES' | 'SKETCH' | 'QUIZ';
+
+export interface StudyContext {
+    sourcePrediction?: {
+        title: string;
+        author?: string;
+        style: string;
+        mainCharacters: string[];
+        summary: string;
+    };
+    pageCount: number;
+    isLargeDocument: boolean;
+}
+
+export interface AnalyzedChunk {
+    id: string; // page number or chunk index
+    mode: StudyMode;
+    content: any; // Dynamic based on mode (panels, nodes, markdown)
+    timestamp: number;
+}
+
+export interface VisionAnalysisResult {
+    activity: 'reading' | 'working' | 'sleeping' | 'gaming' | 'idle' | 'on_phone';
+    emotion: 'happy' | 'focused' | 'stressed' | 'tired' | 'sad' | 'neutral';
+    confidence: number;
+    details: string;
+    timestamp: number;
+}
+
+export interface HandwritingAnalysisReport {
+    extractedText: string;
+    mistakes: Array<{
+        original: string;
+        correction: string;
+        explanation: string;
+    }>;
+    accuracyScore: number;
+    feedback: string;
+    missingConcepts: string[];
 }

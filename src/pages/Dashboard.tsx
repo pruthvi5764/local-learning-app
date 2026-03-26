@@ -1,68 +1,31 @@
-import { useAppStore, type WidgetType } from "@/store/useAppStore";
-import { QuickNoteWidget, MindMapWidget, WelcomeWidget, DailyGoalWidget, CoursesWidget, BadgesWidget, ActionsWidget, MotivationalWidget, MyLearningsWidget } from "@/components/DashboardWidgets";
-import { DashboardAssistant } from "@/components/DashboardAssistant";
+import { useAppStore } from "@/store/useAppStore";
+import { WelcomeWidget, QuickNoteWidget, MindMapWidget, MyLearningsWidget, RecentActivityWidget, CompanionWidget } from "@/components/DashboardWidgets";
+import { StoriesWidget } from "@/components/Dashboard/StoriesWidget";
 import { SEO } from "@/components/SEO";
-import { LayoutDashboard, Zap, Target, Award, TrendingUp } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { Plus, Bell, Settings } from "lucide-react";
 import { CreateCourseDialog } from "@/components/CreateCourseDialog";
 import { useState, useEffect } from "react";
+import MobileDashboard from "./MobileDashboard";
+import { Button } from "@/components/ui/button";
+import { RecommendedVideos } from "@/components/Dashboard/RecommendedVideos";
 
 export default function Dashboard() {
-    const { categories, layoutConfig, user, userProgress } = useAppStore();
-    const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
+    const { categories, user } = useAppStore();
+    const [isMobile, setIsMobile] = useState(window.innerWidth < 1024);
 
     useEffect(() => {
-        const handleResize = () => setIsMobile(window.innerWidth < 768);
+        const handleResize = () => setIsMobile(window.innerWidth < 1024);
         window.addEventListener('resize', handleResize);
         return () => window.removeEventListener('resize', handleResize);
     }, []);
 
-    // Map widget strings to components
-    const renderWidget = (type: WidgetType) => {
-        switch (type) {
-            case 'welcome': return <WelcomeWidget key="welcome" />;
-            case 'actions': return <ActionsWidget key="actions" />;
-            case 'quick_note': return <QuickNoteWidget key="quick_note" />;
-            case 'mind_map': return <MindMapWidget key="mind_map" />;
-            case 'courses': return <CoursesWidget key="courses" />;
-            case 'my_learnings': return <MyLearningsWidget key="my_learnings" />;
-            case 'daily_goal': return <DailyGoalWidget key="daily_goal" />;
-            case 'badges': return <BadgesWidget key="badges" />;
-            case 'motivation': return <MotivationalWidget key="motivation" />;
-            default: return null;
-        }
-    };
-
-    // Desktop grid layout logic
-    const getWidgetSpan = (type: WidgetType) => {
-        switch (type) {
-            case 'welcome': return "col-span-full xl:col-span-2";
-            case 'courses': return "col-span-full";
-            case 'my_learnings': return "col-span-full";
-            case 'daily_goal': return "col-span-1 md:col-span-1";
-            case 'quick_note': return "col-span-1 md:col-span-1";
-            case 'mind_map': return "col-span-1 md:col-span-1";
-            case 'badges': return "col-span-1 md:col-span-1";
-            case 'motivation': return "col-span-full md:col-span-full xl:col-span-2";
-            default: return "col-span-full";
-        }
-    };
-
-    // Calculate stats for mobile hero (with safety checks)
-    const totalTopics = (categories || []).reduce((acc, cat) => acc + (cat?.topics?.length || 0), 0);
-    const completedTopics = Object.values(userProgress || {}).filter(p => p?.completed).length;
-    const overallProgress = totalTopics > 0 ? Math.round((completedTopics / totalTopics) * 100) : 0;
-
     if (categories.length === 0) {
         return (
-            <div className="min-h-screen bg-[#020617] p-4 md:p-8 flex flex-col items-center justify-center animate-in fade-in duration-500 overflow-hidden relative">
-                <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-indigo-500/10 rounded-full blur-[120px] -z-10 animate-pulse" />
-                <div className="absolute bottom-0 left-0 w-[500px] h-[500px] bg-purple-500/10 rounded-full blur-[120px] -z-10" />
-
+            <div className="min-h-screen bg-slate-950 p-8 flex flex-col items-center justify-center animate-in fade-in duration-500 overflow-hidden relative">
                 <SEO title="Dashboard" />
                 <div className="max-w-md w-full text-center space-y-6 relative z-10">
-                    <div className="h-24 w-24 bg-white/5 border border-white/10 rounded-2xl flex items-center justify-center mx-auto mb-6 backdrop-blur-sm">
-                        <LayoutDashboard className="h-10 w-10 text-indigo-400" />
+                    <div className="h-24 w-24 bg-slate-900 border border-slate-800 rounded-2xl flex items-center justify-center mx-auto mb-6 shadow-xl">
+                        <Plus className="h-10 w-10 text-indigo-500" />
                     </div>
                     <div>
                         <h1 className="text-3xl font-bold tracking-tight mb-2 text-white">
@@ -71,173 +34,125 @@ export default function Dashboard() {
                         <p className="text-slate-400 text-lg">
                             Your personal learning hub is waiting.
                             <br />
-                            <span className="text-sm opacity-50">Speak to Vortex or start a new path below.</span>
+                            <span className="text-sm opacity-50">Start a new path below.</span>
                         </p>
                     </div>
 
                     <div className="pt-4">
-                        <CreateCourseDialog className="h-14 px-10 rounded-[2rem] shadow-2xl shadow-indigo-500/20" />
+                        <CreateCourseDialog className="h-14 px-10 rounded-xl shadow-2xl shadow-indigo-500/20 w-full" />
                     </div>
                 </div>
-                <DashboardAssistant />
             </div>
         );
     }
 
-    // MOBILE VERSION - App-like design
+    // MOBILE / TABLET VERSION
     if (isMobile) {
-        return (
-            <div className="min-h-screen bg-gradient-to-b from-[#020617] via-[#0f172a] to-[#020617] pb-24">
-                <SEO title="Dashboard" />
+        return <MobileDashboard />;
+    }
 
-                {/* Mobile Hero Section */}
-                <div className="relative overflow-hidden">
-                    {/* Gradient Background */}
-                    <div className="absolute inset-0 bg-gradient-to-br from-purple-600/20 via-blue-600/20 to-indigo-600/20" />
-                    <div className="absolute top-0 right-0 w-64 h-64 bg-purple-500/30 rounded-full blur-3xl" />
+    // DESKTOP VERSION - VISION UI GRID
+    return (
+        <div className="min-h-screen bg-[#060b26] text-slate-50 font-sans selection:bg-indigo-500/30 p-6 relative overflow-x-hidden overflow-y-auto">
+            <SEO title="Dashboard" />
 
-                    <div className="relative px-4 pt-8 pb-6 space-y-4">
-                        {/* Welcome Text */}
-                        <div className="space-y-1">
-                            <p className="text-sm text-gray-400">Good Morning 👋</p>
-                            <h1 className="text-3xl font-bold text-white">
-                                {user?.displayName?.split(' ')[0] || 'Learner'}
-                            </h1>
+            {/* Vision UI Background - Deep Navy & Subtle Orbs */}
+            <div className="absolute top-0 left-0 w-full h-[500px] bg-[#0c1025] -z-10" />
+            <div className="absolute top-0 right-0 w-[400px] h-[400px] bg-indigo-600/20 rounded-full blur-[120px] pointer-events-none mix-blend-screen" />
+
+            <div className="relative z-10 w-full max-w-[1600px] mx-auto space-y-6">
+
+                {/* 1. HEADER: Breadcrumbs & Actions */}
+                <header className="flex items-center justify-between mb-8 pt-2">
+                    <div className="flex flex-col">
+                        <div className="text-xs text-slate-400 mb-1 font-medium">Pages / Dashboard</div>
+                        <h2 className="text-sm font-bold text-white font-outfit">Main Dashboard</h2>
+                    </div>
+
+                    <div className="flex items-center gap-4">
+                        {/* Search Mock */}
+                        <div className="relative">
+                            <div className="h-10 px-4 rounded-[15px] bg-[#0f1535] border border-white/5 flex items-center text-xs text-slate-500 w-48 font-light">
+                                Type here...
+                            </div>
                         </div>
 
-                        {/* Stats Cards - Horizontal Scroll */}
-                        <div className="flex gap-3 overflow-x-auto pb-2 scrollbar-hide snap-x snap-mandatory">
-                            {/* Progress Card */}
-                            <div className="min-w-[140px] bg-gradient-to-br from-purple-500/20 to-blue-500/20 backdrop-blur-sm border border-white/10 rounded-2xl p-4 snap-start">
-                                <div className="flex items-center gap-2 mb-2">
-                                    <TrendingUp className="w-4 h-4 text-purple-400" />
-                                    <span className="text-xs text-gray-400">Progress</span>
+                        <div className="flex items-center gap-3 text-slate-400">
+                            <Button size="icon" variant="ghost" className="rounded-full hover:bg-white/5 hover:text-white transition-colors">
+                                <Settings className="w-4 h-4" />
+                            </Button>
+                            <Button size="icon" variant="ghost" className="rounded-full hover:bg-white/5 hover:text-white transition-colors">
+                                <Bell className="w-4 h-4" />
+                            </Button>
+                            <div className="flex items-center gap-2 pl-2 border-l border-white/10">
+                                <div className="h-8 w-8 rounded-full bg-gradient-to-tr from-indigo-500 to-purple-500 p-[1px]">
+                                    <div className="h-full w-full rounded-full bg-[#060b26] flex items-center justify-center text-[10px] font-bold">
+                                        {user?.displayName?.[0] || 'U'}
+                                    </div>
                                 </div>
-                                <p className="text-2xl font-bold text-white">{overallProgress}%</p>
+                                <span className="text-sm font-medium text-white hidden md:block">Sign In</span>
                             </div>
+                        </div>
+                    </div>
+                </header>
 
-                            {/* Courses Card */}
-                            <div className="min-w-[140px] bg-gradient-to-br from-blue-500/20 to-cyan-500/20 backdrop-blur-sm border border-white/10 rounded-2xl p-4 snap-start">
-                                <div className="flex items-center gap-2 mb-2">
-                                    <Target className="w-4 h-4 text-blue-400" />
-                                    <span className="text-xs text-gray-400">Roadmaps</span>
-                                </div>
-                                <p className="text-2xl font-bold text-white">{categories.length}</p>
-                            </div>
+                {/* 2. TOP STATS (Stories Row) */}
+                <div className="grid grid-cols-1 mb-2">
+                    <StoriesWidget />
+                </div>
 
-                            {/* Topics Card */}
-                            <div className="min-w-[140px] bg-gradient-to-br from-green-500/20 to-emerald-500/20 backdrop-blur-sm border border-white/10 rounded-2xl p-4 snap-start">
-                                <div className="flex items-center gap-2 mb-2">
-                                    <Zap className="w-4 h-4 text-green-400" />
-                                    <span className="text-xs text-gray-400">Topics</span>
-                                </div>
-                                <p className="text-2xl font-bold text-white">{totalTopics}</p>
-                            </div>
+                {/* 3. ROW 1: HERO & TOOLS */}
+                <div className="grid grid-cols-12 gap-6 h-[340px]">
+                    {/* Welcome Hero - 7 cols */}
+                    <div className="col-span-7 h-full">
+                        <WelcomeWidget />
+                    </div>
 
-                            {/* Completed Card */}
-                            <div className="min-w-[140px] bg-gradient-to-br from-orange-500/20 to-red-500/20 backdrop-blur-sm border border-white/10 rounded-2xl p-4 snap-start">
-                                <div className="flex items-center gap-2 mb-2">
-                                    <Award className="w-4 h-4 text-orange-400" />
-                                    <span className="text-xs text-gray-400">Done</span>
+                    {/* Tools - 5 cols (Stacked) */}
+                    <div className="col-span-5 h-full grid grid-cols-2 gap-6">
+                        <div className="col-span-1 h-full">
+                            <QuickNoteWidget />
+                        </div>
+                        <div className="col-span-1 h-full">
+                            <CompanionWidget />
+                        </div>
+                        {/* Action Bar / Create Course filling bottom space */}
+                        <div className="col-span-2 bg-[#0c1025] rounded-[20px] p-2 flex items-center justify-between px-6 border border-white/5 shadow-xl relative overflow-hidden group cursor-pointer">
+                            <div className="relative z-10 flex items-center gap-4">
+                                <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-indigo-600 to-blue-600 flex items-center justify-center shadow-lg shadow-indigo-500/30">
+                                    <Plus className="h-5 w-5 text-white" />
                                 </div>
-                                <p className="text-2xl font-bold text-white">{completedTopics}</p>
+                                <div className="text-left">
+                                    <div className="text-xs text-slate-400 font-medium">Have a new goal?</div>
+                                    <div className="text-sm text-white font-bold font-outfit">Create New Roadmap</div>
+                                </div>
                             </div>
+                            <CreateCourseDialog className="absolute inset-0 w-full h-full opacity-0 z-20 cursor-pointer" />
+                            <div className="absolute right-0 top-0 h-full w-1/3 bg-gradient-to-l from-indigo-500/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
                         </div>
                     </div>
                 </div>
 
-                {/* Mobile Content Sections */}
-                <div className="px-4 space-y-6 mt-6">
-                    {/* Quick Actions */}
-                    <div className="space-y-3">
-                        <div className="flex items-center justify-between">
-                            <h2 className="text-lg font-semibold text-white">Quick Actions</h2>
-                        </div>
-                        <div className="grid grid-cols-2 gap-3">
-                            <CreateCourseDialog
-                                className="h-20 bg-gradient-to-br from-purple-500/20 to-blue-500/20 border border-white/10 hover:border-purple-500/50 rounded-2xl flex flex-col items-center justify-center gap-2 transition-all"
-                            />
-                            <button className="h-20 bg-gradient-to-br from-blue-500/20 to-cyan-500/20 border border-white/10 hover:border-blue-500/50 rounded-2xl flex flex-col items-center justify-center gap-2 transition-all">
-                                <Zap className="w-5 h-5 text-blue-400" />
-                                <span className="text-xs text-gray-300">Quick Note</span>
-                            </button>
-                        </div>
-                    </div>
-
-                    {/* My Learnings - Mobile Optimized */}
-                    <div className="space-y-3">
-                        <div className="flex items-center justify-between">
-                            <h2 className="text-lg font-semibold text-white">My Learnings</h2>
-                            <span className="text-xs text-gray-400">{categories.length} roadmaps</span>
-                        </div>
+                {/* 4. ROW 2: DATA & ACTIVITY */}
+                <div className="grid grid-cols-12 gap-6">
+                    {/* Progress Chart - 7 cols */}
+                    <div className="col-span-7 h-[300px]">
                         <MyLearningsWidget />
                     </div>
 
-                    {/* Daily Quote */}
-                    <div className="space-y-3">
-                        <h2 className="text-lg font-semibold text-white">Daily Inspiration</h2>
-                        <MotivationalWidget />
-                    </div>
-
-                    {/* Other Widgets */}
-                    <div className="space-y-4">
-                        {layoutConfig.widgets
-                            .filter(w => !['my_learnings', 'motivation', 'welcome'].includes(w))
-                            .map((widgetType) => (
-                                <div key={widgetType} className="animate-in fade-in slide-in-from-bottom-4 duration-500">
-                                    {renderWidget(widgetType)}
-                                </div>
-                            ))}
+                    {/* Activity Feed - 5 cols */}
+                    <div className="col-span-5 h-[300px]">
+                        <RecentActivityWidget />
                     </div>
                 </div>
 
-                <DashboardAssistant />
-            </div>
-        );
-    }
-
-    // DESKTOP VERSION - Keep existing grid layout
-    return (
-        <div className="min-h-screen bg-[#020617] p-4 md:p-8 pt-6 pb-24 md:pb-12 relative overflow-hidden">
-            {/* Subtle background glow */}
-            <div className="absolute top-0 right-0 w-[600px] h-[600px] bg-indigo-500/10 rounded-full blur-[140px] -z-10 animate-pulse" />
-            <div className="absolute bottom-0 left-0 w-[600px] h-[600px] bg-purple-500/10 rounded-full blur-[140px] -z-10" />
-
-            <SEO title="Dashboard" />
-
-            <div className="max-w-7xl mx-auto space-y-8 relative">
-                {/* Header Section */}
-                <div className="flex flex-row items-center justify-between gap-4 md:gap-6">
-                    <div className="space-y-0.5 md:space-y-1">
-                        <h1 className="text-xl sm:text-2xl md:text-3xl lg:text-4xl font-extrabold tracking-tight text-white leading-tight">
-                            Good Morning, <span className="bg-clip-text text-transparent bg-gradient-to-r from-indigo-400 to-purple-400">{user?.displayName?.split(' ')[0] || 'Learner'}</span>
-                        </h1>
-                        <p className="text-slate-400 text-xs sm:text-sm md:text-lg font-medium">
-                            Ready to continue?
-                        </p>
-                    </div>
-
-                    <CreateCourseDialog />
-                </div>
-
-                {/* Main Grid */}
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-8">
-                    {layoutConfig.widgets.map((widgetType, index) => (
-                        <div
-                            key={`${widgetType}-${index}`}
-                            className={cn(
-                                "animate-in fade-in slide-in-from-bottom-4 duration-500",
-                                getWidgetSpan(widgetType)
-                            )}
-                            style={{ animationDelay: `${index * 50}ms` }}
-                        >
-                            {renderWidget(widgetType)}
-                        </div>
-                    ))}
+                {/* 5. RECOMMENDED VIDEOS (NEW) */}
+                <div className="mt-8">
+                    <RecommendedVideos />
                 </div>
             </div>
 
-            <DashboardAssistant />
+            {/* DashboardAssistant removed (Moved to AppLayout Bottom Bar) */}
         </div>
     );
 }

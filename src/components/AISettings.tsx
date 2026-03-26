@@ -24,7 +24,7 @@ export function AISettings() {
         setSaved(false);
     };
 
-    const handleProviderChange = (provider: 'openai' | 'gemini' | 'google') => {
+    const handleProviderChange = (provider: 'openai' | 'gemini' | 'groq') => {
         const defaultModel = provider === 'openai' ? 'gpt-4o-mini' : 'gemini-1.5-flash';
 
         setFormData(prev => ({
@@ -70,6 +70,7 @@ export function AISettings() {
                     >
                         <option value="openai">OpenAI (Restricted)</option>
                         <option value="gemini">Google Gemini (Recommended)</option>
+                        <option value="groq">Groq (Ultra Fast)</option>
                     </select>
                 </div>
 
@@ -108,7 +109,7 @@ export function AISettings() {
                     />
                     <p className="text-xs text-muted-foreground">
                         {formData.provider === 'openai' && 'Restricted to GPT-4o Mini.'}
-                        {(formData.provider === 'gemini' || formData.provider === 'google') && 'Restricted to Gemini 1.5 Flash.'}
+                        {(formData.provider === 'gemini') && 'Restricted to Gemini 1.5 Flash.'}
                     </p>
                 </div>
 
@@ -151,12 +152,13 @@ export function AISettings() {
                 {/* Action Buttons */}
                 <div className="flex gap-2">
                     <Button variant="outline" className="flex-1" onClick={() => {
-                        setFormData({
+                        setFormData(prev => ({
+                            ...prev,
                             provider: 'openai',
                             apiKey: '',
                             model: 'gpt-4o-mini',
                             youtubeApiKey: ''
-                        });
+                        }));
                         setSaved(false);
                     }}>
                         Reset Default

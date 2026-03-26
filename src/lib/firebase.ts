@@ -2,6 +2,7 @@
 import { initializeApp } from "firebase/app";
 import { getAuth } from "firebase/auth";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from "firebase/firestore";
+import { Capacitor } from "@capacitor/core";
 
 const firebaseConfig = {
     apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -15,10 +16,14 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 
-// Use initializeFirestore to configure settings (fix for QUIC errors)
+const isNative = Capacitor.isNativePlatform(); // true on Android / iOS
+
+// Use initializeFirestore to configure settings
+// On native Android there is only ONE WebView, no multi-tab manager needed
 export const db = initializeFirestore(app, {
     localCache: persistentLocalCache({
-        tabManager: persistentMultipleTabManager()
+        // Multi-tab only makes sense on web (multiple browser tabs)
+        ...(isNative ? {} : { tabManager: persistentMultipleTabManager() }),
     }),
-    experimentalForceLongPolling: true, // Forces HTTP instead of QUIC/WebSockets to prevent RTOS errors
+    experimentalForceLongPolling: true, // Forces HTTP—prevents QUIC/WebSocket errors on both web + Android
 });

@@ -1,0 +1,6 @@
+﻿src/components/VortexChat.tsx(91,22): error TS2339: Property 'setCallbacks' does not exist on type 'VoiceService'.
+src/lib/pdf-processor.ts(30,29): error TS2304: Cannot find name 'pdfjsLib'.
+src/lib/pdf-processor.ts(78,29): error TS2304: Cannot find name 'pdfjsLib'.
+src/lib/voice-service.ts(305,18): error TS2339: Property 'callbacks' does not exist on type 'VoiceService'.
+src/lib/voice-service.ts(322,18): error TS2339: Property 'callbacks' does not exist on type 'VoiceService'.
+src/pages/LessonView.tsx(464,64): error TS2339: Property 'sections' does not exist on type 'LessonContent'.

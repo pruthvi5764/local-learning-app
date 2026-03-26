@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { Mic, X, Minimize2, Maximize2, Move } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useAppStore } from "@/store/useAppStore";
 import { VoiceAssistant } from "./VoiceAssistant";
 
 interface FloatingVoiceButtonProps {
@@ -98,64 +99,19 @@ export function FloatingVoiceButton({
         setClickTimer(timer);
     };
 
-    // MOBILE VERSION - Bottom Sheet
+    // MOBILE VERSION - Activate Global Overlay
+    const { toggleAssistant } = useAppStore();
+
     if (isMobile) {
-        if (!isOpen) {
-            return (
-                <div className="fixed bottom-6 right-6 z-50">
-                    <Button
-                        onClick={() => setIsOpen(true)}
-                        className="h-16 w-16 rounded-full bg-gradient-to-br from-purple-500 to-blue-500 hover:from-purple-600 hover:to-blue-600 shadow-2xl hover:shadow-purple-500/50 transition-all duration-300 hover:scale-110 group"
-                    >
-                        <Mic className="h-8 w-8 text-white group-hover:scale-110 transition-transform" />
-                    </Button>
-                </div>
-            );
-        }
-
         return (
-            <>
-                {/* Backdrop */}
-                <div
-                    className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 animate-in fade-in duration-300"
-                    onClick={() => setIsOpen(false)}
-                />
-
-                {/* Bottom Sheet */}
-                <div className="fixed inset-x-0 bottom-0 z-50 animate-in slide-in-from-bottom duration-500">
-                    <div className="bg-card border-t-2 border-primary/50 rounded-t-3xl shadow-2xl max-h-[90vh] flex flex-col">
-                        {/* Handle Bar */}
-                        <div className="flex justify-center py-3 border-b border-white/10">
-                            <div className="w-12 h-1.5 bg-gray-400 rounded-full" />
-                        </div>
-
-                        {/* Header */}
-                        <div className="flex items-center justify-between px-4 py-3 border-b border-white/10 bg-gradient-to-r from-purple-500/10 to-blue-500/10">
-                            <div className="flex items-center gap-2">
-                                <div className="w-2 h-2 rounded-full bg-green-400 animate-pulse" />
-                                <span className="text-sm font-medium text-white">AI Voice Tutor</span>
-                            </div>
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => setIsOpen(false)}
-                                className="h-8 w-8 p-0"
-                            >
-                                <X className="h-5 w-5" />
-                            </Button>
-                        </div>
-
-                        {/* Voice Assistant Content */}
-                        <div className="flex-1 overflow-hidden">
-                            <VoiceAssistant
-                                topicTitle={topicTitle}
-                                autoGreeting={true}
-                                onStateChange={setCurrentVoiceState}
-                            />
-                        </div>
-                    </div>
-                </div>
-            </>
+            <div className="fixed bottom-6 right-6 z-50">
+                <Button
+                    onClick={toggleAssistant}
+                    className="h-16 w-16 rounded-full bg-gradient-to-br from-purple-500 to-blue-500 hover:from-purple-600 hover:to-blue-600 shadow-2xl hover:shadow-purple-500/50 transition-all duration-300 hover:scale-110 group"
+                >
+                    <Mic className="h-8 w-8 text-white group-hover:scale-110 transition-transform" />
+                </Button>
+            </div>
         );
     }
 

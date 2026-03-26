@@ -1,0 +1,37 @@
+// Add this after line 531 (after isMobile state)
+
+// Custom Background Color
+const [bgColor, setBgColor] = useState(() => {
+    return localStorage.getItem('lessonBgColor') || '#ffffff';
+});
+
+const handleBgColorChange = (color: string) => {
+    setBgColor(color);
+    localStorage.setItem('lessonBgColor', color);
+};
+
+// Add this in the header, after the "Complete" button (around line 550):
+
+{!showVideoMode && (
+    <div className="relative ml-2">
+        <input
+            type="color"
+            value={bgColor}
+            onChange={(e) => handleBgColorChange(e.target.value)}
+            className="absolute inset-0 opacity-0 cursor-pointer"
+            title="Change background color"
+        />
+        <div 
+            className="h-10 w-10 rounded-full border-2 border-slate-300 dark:border-slate-600 cursor-pointer hover:scale-110 transition-transform shadow-sm"
+            style={{ backgroundColor: bgColor }}
+            title="Change background color"
+        />
+    </div>
+)}
+
+// Modify the reading area div (around line 722) to include style prop:
+// Change from:
+<div className="flex-1 bg-white dark:bg-slate-900 rounded-[2rem] border border-slate-100 dark:border-slate-800 shadow-sm p-4 md:p-12 overflow-y-auto custom-scrollbar">
+
+// To:
+<div className="flex-1 rounded-[2rem] border border-slate-100 dark:border-slate-800 shadow-sm p-4 md:p-12 overflow-y-auto custom-scrollbar" style={{ backgroundColor: bgColor }}>

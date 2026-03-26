@@ -1,0 +1,2 @@
+﻿src/components/AITutor/LoverWatcher.tsx(6,37): error TS2724: '"@/lib/ai-service"' has no exported member named 'VisionAnalysisResult'. Did you mean 'RoomAnalysisResult'?
+src/components/Dashboard/StoriesWidget.tsx(41,46): error TS2554: Expected 1-2 arguments, but got 3.

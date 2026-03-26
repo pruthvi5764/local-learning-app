@@ -8,6 +8,7 @@ interface FeedState {
     addPost: (content: string, type: PostType, userId: string, userName: string, imageUrl?: string, topicTag?: string) => void;
     toggleLike: (postId: string, userId: string) => void;
     addComment: (postId: string, userId: string, userName: string, content: string) => void;
+    fetchTrendingPosts: () => Promise<void>;
 }
 
 const MOCK_POSTS: Post[] = [
@@ -136,6 +137,40 @@ export const useFeedStore = create<FeedState>()(
                         return post;
                     })
                 }));
+            },
+
+            fetchTrendingPosts: async () => {
+                try {
+                    const response = await fetch('https://dev.to/api/articles?tag=webdev&top=5');
+                    const articles = await response.json();
+
+                    if (!Array.isArray(articles)) return;
+
+                    const newPosts: Post[] = articles.map((article: any) => ({
+                        id: article.id.toString(),
+                        userId: 'devto_' + article.user.username,
+                        userName: article.user.name,
+                        userAvatar: article.user.profile_image,
+                        content: `***Featured Article***: **${article.title}**\n\n${article.description}\n\n[Read full article on Dev.to](${article.url})`,
+                        type: 'resource',
+                        likes: article.public_reactions_count,
+                        hasLiked: false,
+                        comments: [],
+                        timestamp: new Date(article.published_at).getTime(),
+                        topicTag: article.tag_list[0] || 'WebDev'
+                    }));
+
+                    set((state) => {
+                        // Filter out existing Dev.to posts to avoid duplicates if re-fetched
+                        const existingIds = new Set(state.posts.map(p => p.id));
+                        const uniqueNewPosts = newPosts.filter(p => !existingIds.has(p.id));
+                        return {
+                            posts: [...uniqueNewPosts, ...state.posts]
+                        };
+                    });
+                } catch (error) {
+                    console.error("Failed to fetch trending posts", error);
+                }
             }
         }),
         {

@@ -1,17 +1,12 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Mic, MicOff, Volume2, VolumeX, Loader2, Settings, Trash2, X } from "lucide-react";
-import ReactMarkdown from "react-markdown";
+import { Mic, Volume2, VolumeX, Loader2, Trash2, X, Globe, AudioLines } from "lucide-react";
 import { voiceService, type VoiceState } from "@/lib/voice-service";
-import { resolveDoubt } from "@/lib/ai-service";
+import { useNavigate } from "react-router-dom";
+import { generateWithFallback } from "@/lib/ai-service";
 import { useAppStore } from "@/store/useAppStore";
-
-interface Message {
-    role: "user" | "ai";
-    content: string;
-    timestamp: number;
-}
+import { useLoverStore } from "@/store/useLoverStore"; // Unified Brain
+import { executeAppTool, getSystemPromptWithTools } from "@/lib/app-tools";
 
 interface VoiceAssistantProps {
     topicTitle: string;
@@ -21,36 +16,59 @@ interface VoiceAssistantProps {
 }
 
 export function VoiceAssistant({
-    topicTitle,
+    topicTitle: _topicTitle,
     onClose,
     autoGreeting = true,
     onStateChange
 }: VoiceAssistantProps) {
-    const [messages, setMessages] = useState<Message[]>([]);
+    // Unified Brain: Vertex uses Lover's Memory
+    const { lover, chatHistory, addMessage, clearHistory } = useLoverStore();
+    const { hasGreeted, setHasGreeted } = useAppStore();
+
+    const navigate = useNavigate();
+
+    // --- State Management ---
     const [voiceState, setVoiceState] = useState<VoiceState>('idle');
     const [currentTranscript, setCurrentTranscript] = useState("");
     const [isMuted, setIsMuted] = useState(false);
-    const [showSettings, setShowSettings] = useState(false);
-    const [speechRate, setSpeechRate] = useState(1.0);
     const [selectedVoice, setSelectedVoice] = useState("");
-    const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([]);
-    const [continuousListening, setContinuousListening] = useState(false);
-    const [selectedLanguage, setSelectedLanguage] = useState('en-US');
-    const [showAnalytics, setShowAnalytics] = useState(false);
-    const scrollAreaRef = useRef<HTMLDivElement>(null);
-    const { hasGreeted, setHasGreeted } = useAppStore();
 
     // Notify parent of state changes
     useEffect(() => {
         onStateChange?.(voiceState);
     }, [voiceState, onStateChange]);
 
+    const [currentMood, setCurrentMood] = useState('neutral');
+
+    // Helper Mood Colors
+    const getMoodColor = () => {
+        switch (currentMood) {
+            case 'happy': return 'bg-yellow-500/40';
+            case 'excited': return 'bg-pink-500/40';
+            case 'serious': return 'bg-orange-600/40';
+            case 'sad': return 'bg-blue-800/40';
+            case 'curious': return 'bg-emerald-500/40';
+            default: return 'bg-purple-500/40';
+        }
+    };
+
+    const getMoodBorderColor = () => {
+        switch (currentMood) {
+            case 'happy': return 'border-yellow-500/50';
+            case 'excited': return 'border-pink-500/50';
+            case 'serious': return 'border-orange-600/50';
+            case 'sad': return 'border-blue-800/50';
+            case 'curious': return 'border-emerald-500/50';
+            default: return 'border-purple-500/50';
+        }
+    };
+
+
     // Initialize voice service and load voices
     useEffect(() => {
         // Load available voices
         const loadVoices = () => {
             const voices = voiceService.getAvailableVoices();
-            setAvailableVoices(voices);
 
             // Set best voice as default
             if (!selectedVoice && voices.length > 0) {
@@ -69,7 +87,8 @@ export function VoiceAssistant({
         }
 
         // Set up callbacks
-        voiceService.setCallbacks({
+        // Set up callbacks
+        const removeListener = voiceService.addListener({
             onStateChange: (state) => setVoiceState(state),
             onTranscript: (transcript, isFinal) => {
                 setCurrentTranscript(transcript);
@@ -78,33 +97,24 @@ export function VoiceAssistant({
                     setCurrentTranscript("");
                 }
             },
+            onMoodChange: (mood) => setCurrentMood(mood),
             onError: (error) => {
                 console.error("Voice error:", error);
-                setMessages(prev => [...prev, {
-                    role: "ai",
-                    content: `⚠️ ${error}`,
-                    timestamp: Date.now()
-                }]);
             }
         });
 
         return () => {
             voiceService.stopListening();
             voiceService.stopSpeaking();
+            removeListener();
         };
-    }, []); // Run once on mount
+    }, []);
 
-    // Separate effect for greeting to handle rehydration safely
+    // Separate effect for greeting
     useEffect(() => {
         if (autoGreeting && !hasGreeted && voiceState === 'idle') {
             setHasGreeted(true);
-            const greeting = "Hi! I'm Vortex, your Learning Architect. I'm here to help you build and refine your custom learning roadmaps. What would you like to learn today?";
-            setMessages([{
-                role: "ai",
-                content: greeting,
-                timestamp: Date.now()
-            }]);
-
+            const greeting = "Hi! I'm Vortex. I can help you navigate, create courses, or answer any questions. What's on your mind?";
             // Speak greeting if not muted
             if (!isMuted) {
                 setTimeout(() => voiceService.speak(greeting), 500);
@@ -112,74 +122,105 @@ export function VoiceAssistant({
         }
     }, [hasGreeted, autoGreeting]);
 
-    // Auto-scroll to bottom when new messages arrive
-    useEffect(() => {
-        if (scrollAreaRef.current) {
-            const scrollContainer = scrollAreaRef.current.querySelector('[data-radix-scroll-area-viewport]');
-            if (scrollContainer) {
-                scrollContainer.scrollTop = scrollContainer.scrollHeight;
-            }
-        }
-    }, [messages]);
-
-    // Handle voice input (when user finishes speaking)
+    // Enhanced Voice Input Handler
     const handleVoiceInput = async (transcript: string) => {
         if (!transcript.trim()) return;
 
-        // Add user message
-        const userMessage: Message = {
+        // User message -> Save to Lover Store (Unified)
+        addMessage({
             role: "user",
             content: transcript,
-            timestamp: Date.now()
-        };
-        setMessages(prev => [...prev, userMessage]);
+            type: 'voice', // Mark as voice input
+            source: 'vortex' // SEPARATE HISTORY
+        });
 
         // Get AI response
         setVoiceState('processing');
         try {
-            // RESTRICTION: Specifically ask for roadmap assistance and keep it brief
-            const roadmapPrompt = `
-                USER REQUEST: "${transcript}"
-                ROLE: You are "Vortex", a specialized Roadmap Architect.
-                
-                STRICT RESTRICTIONS:
-                1. Do NOT explain concepts, definitions, or code. Do NOT teach the user.
-                2. Your ONLY goal is to interview the user to design the perfect course roadmap.
-                3. Ask clarifying questions about their current level (Beginner/Intermediate/Advanced) and specific goals.
-                4. Advise them on what topics should be included in their roadmap.
-                
-                If the user asks "What is React?", DO NOT answer definition. Instead say: "To learn React, we should include components and hooks in your roadmap. Shall we generate a Beginner React course?"
-                
-                BE BRIEF. Focus strictly on planning the roadmap structure.
-            `;
+            // 1. Get System Prompt with Tools
+            const systemPrompt = getSystemPromptWithTools();
 
-            const response = await resolveDoubt(
-                "Roadmap Assistant",
-                "User is asking for help via voice.",
-                roadmapPrompt
-            );
+            // 2. Prepare Conversation History
+            // Use global chat history from LOVER
+            const history = chatHistory
+                .slice(-10) // Increase context to last 10 messages for better memory
+                .map(m => `${m.role.toUpperCase()}: ${m.content}`)
+                .join("\n");
 
-            const aiMessage: Message = {
-                role: "ai",
-                content: response,
-                timestamp: Date.now()
-            };
-            setMessages(prev => [...prev, aiMessage]);
+            // 3. Gather Rich Context
+            const now = new Date();
+            const timeString = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-            // Speak response if not muted
+            let activity = "Browsing app";
+            const path = window.location.pathname;
+            if (path.includes("/mindmap/editor")) activity = "Editing a Mind Map";
+            else if (path.includes("/mindmap")) activity = "Viewing Mind Maps";
+            else if (path.includes("/exam-corner")) activity = "In Exam Corner";
+            else if (path.includes("/lesson")) activity = "Studying a Lesson";
+            else if (path === "/") activity = "On Dashboard";
+
+            const settings = voiceService.getSettings();
+            const currentLangName = voiceService.getAvailableLanguages().find(l => l.code === settings.language)?.name || "English";
+
+            const context = `
+CONTEXT:
+- Activity: ${activity} (${path})
+- Local Time: ${timeString}
+- User Language: ${currentLangName} (${settings.language})
+`;
+
+            const fullPrompt = `
+${systemPrompt}
+
+${context}
+
+CONVERSATION HISTORY:
+${history}
+
+USER INPUT: "${transcript}"
+
+Generate response (JSON for tool, Plain text for chat):
+`;
+
+            // 4. Generate Response (Using Fallback to support all models)
+            const response = await generateWithFallback(fullPrompt);
+
+            // 5. Parse Response (Check for Tool Call)
+            let aiContent = response;
+            try {
+                const jsonMatch = response.match(/\{[\s\S]*\}/);
+                if (jsonMatch) {
+                    const parsed = JSON.parse(jsonMatch[0]);
+
+                    if (parsed.tool && parsed.args) {
+                        // IT IS A TOOL CALL
+                        const toolCall = { name: parsed.tool, args: parsed.args };
+
+                        // Execute Tool
+                        const result = await executeAppTool(toolCall, navigate, useAppStore.getState()); // Passing AppStore for tool execution context
+                        aiContent = result;
+                    }
+                }
+            } catch (e) {
+                // Not JSON, ignore
+            }
+
+            // Save to LOVER Store (Unified)
+            addMessage({
+                role: "assistant",
+                content: aiContent,
+                type: 'text',
+                source: 'vortex' // SEPARATE HISTORY
+            });
+
+            // Speak response
             if (!isMuted) {
-                await voiceService.speak(response);
+                await voiceService.speak(aiContent);
             } else {
                 setVoiceState('idle');
             }
         } catch (error) {
             console.error("Failed to get AI response:", error);
-            const errorMessage: Message = {
-                role: "ai",
-                content: "Sorry, I couldn't process that. I'm specialized in roadmap generation. Please try again.",
-                timestamp: Date.now()
-            };
-            setMessages(prev => [...prev, errorMessage]);
             setVoiceState('idle');
         }
     };
@@ -194,7 +235,8 @@ export function VoiceAssistant({
     };
 
     // Toggle mute
-    const toggleMute = () => {
+    const toggleMute = (e?: React.MouseEvent) => {
+        e?.stopPropagation(); // Prevent orb click
         setIsMuted(!isMuted);
         if (!isMuted) {
             voiceService.stopSpeaking();
@@ -202,292 +244,210 @@ export function VoiceAssistant({
     };
 
     // Clear conversation
-    const clearConversation = () => {
-        setMessages([]);
+    const clearConversation = (e?: React.MouseEvent) => {
+        e?.stopPropagation();
+        clearHistory(); // Global clear (Lover Store)
         voiceService.stopSpeaking();
         voiceService.stopListening();
         setHasGreeted(false);
     };
 
-    // Update speech rate
-    const handleRateChange = (rate: number) => {
-        setSpeechRate(rate);
-        voiceService.updateSettings({ speechRate: rate });
-    };
-
-    // Update selected voice
-    const handleVoiceChange = (voiceName: string) => {
-        setSelectedVoice(voiceName);
-        voiceService.updateSettings({ selectedVoice: voiceName });
-    };
-
-    // Get state indicator
-    const getStateIndicator = () => {
-        switch (voiceState) {
-            case 'listening':
-                return (
-                    <div className="flex items-center gap-2 text-green-500">
-                        <div className="flex gap-1">
-                            <div className="w-1 h-4 bg-green-500 animate-pulse" style={{ animationDelay: '0ms' }} />
-                            <div className="w-1 h-6 bg-green-500 animate-pulse" style={{ animationDelay: '150ms' }} />
-                            <div className="w-1 h-4 bg-green-500 animate-pulse" style={{ animationDelay: '300ms' }} />
-                        </div>
-                        <span className="text-sm font-medium">Listening...</span>
-                    </div>
-                );
-            case 'processing':
-                return (
-                    <div className="flex items-center gap-2 text-blue-500">
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                        <span className="text-sm font-medium">Thinking...</span>
-                    </div>
-                );
-            case 'speaking':
-                return (
-                    <div className="flex items-center gap-2 text-purple-500">
-                        <Volume2 className="w-4 h-4 animate-pulse" />
-                        <span className="text-sm font-medium">Speaking...</span>
-                    </div>
-                );
-            case 'error':
-                return (
-                    <div className="flex items-center gap-2 text-red-500">
-                        <span className="text-sm font-medium">Error</span>
-                    </div>
-                );
-            default:
-                return (
-                    <div className="flex items-center gap-2 text-muted-foreground">
-                        <span className="text-sm">Ready</span>
-                    </div>
-                );
-        }
-    };
+    // --- Futuristic Render ---
 
     return (
-        <div className="flex flex-col h-full bg-gradient-to-b from-card to-card/50 border-l">
-            {/* Header */}
-            <div className="p-4 border-b bg-primary/10 backdrop-blur-sm">
-                <div className="flex items-center justify-between mb-2">
-                    <div className="flex items-center gap-2">
-                        <div className="w-10 h-10 rounded-full bg-gradient-to-br from-purple-500 to-blue-500 flex items-center justify-center">
-                            <Mic className="w-5 h-5 text-white" />
-                        </div>
-                        <div>
-                            <h3 className="font-semibold text-primary">AI Voice Tutor</h3>
-                            <p className="text-xs text-muted-foreground">{topicTitle}</p>
-                        </div>
-                    </div>
-                    <div className="flex items-center gap-1">
-                        <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => setShowSettings(!showSettings)}
-                            className="h-8 w-8 p-0"
-                            title="Settings"
-                        >
-                            <Settings className="w-4 h-4" />
-                        </Button>
-                        {onClose && (
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={onClose}
-                                className="h-8 w-8 p-0"
-                                title="Close"
-                            >
-                                <X className="w-4 h-4" />
-                            </Button>
-                        )}
-                    </div>
-                </div>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-in fade-in duration-300">
+            {/* Close Button (Top Right) */}
+            <Button
+                variant="ghost"
+                size="icon"
+                onClick={onClose}
+                className="absolute top-12 right-6 md:top-6 text-white/50 hover:text-white hover:bg-white/10 rounded-full transition-colors z-50"
+            >
+                <X className="w-8 h-8 md:w-6 md:h-6" />
+            </Button>
 
-                {/* State Indicator */}
-                <div className="flex items-center justify-between">
-                    {getStateIndicator()}
-                    <div className="flex items-center gap-1">
-                        <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={toggleMute}
-                            className="h-8 w-8 p-0"
-                            title={isMuted ? "Unmute AI" : "Mute AI"}
-                        >
-                            {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-                        </Button>
-                        <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={clearConversation}
-                            className="h-8 w-8 p-0"
-                            title="Clear conversation"
-                        >
-                            <Trash2 className="w-4 h-4" />
-                        </Button>
-                    </div>
-                </div>
+            {/* Main Orb Container */}
+            <div className="relative flex flex-col items-center justify-center w-full h-full md:w-auto md:h-auto">
 
-                {/* Current Transcript */}
-                {currentTranscript && (
-                    <div className="mt-2 p-2 bg-green-500/10 border border-green-500/20 rounded text-sm text-green-600">
-                        {currentTranscript}
-                    </div>
-                )}
-            </div>
-
-            {/* Settings Panel */}
-            {showSettings && (
-                <div className="p-4 border-b bg-muted/50 space-y-3 max-h-[300px] overflow-y-auto">
-                    <div>
-                        <label className="text-xs font-medium mb-1 block">Speech Rate: {speechRate.toFixed(1)}x</label>
-                        <input
-                            type="range"
-                            min="0.5"
-                            max="2"
-                            step="0.1"
-                            value={speechRate}
-                            onChange={(e) => handleRateChange(parseFloat(e.target.value))}
-                            className="w-full"
-                        />
-                    </div>
-                    <div>
-                        <label className="text-xs font-medium mb-1 block">Voice</label>
-                        <select
-                            value={selectedVoice}
-                            onChange={(e) => handleVoiceChange(e.target.value)}
-                            className="w-full p-2 rounded border bg-background text-sm"
-                        >
-                            {availableVoices.map((voice) => (
-                                <option key={voice.name} value={voice.name}>
-                                    {voice.name} ({voice.lang})
-                                </option>
-                            ))}
-                        </select>
-                    </div>
-                    <div>
-                        <label className="text-xs font-medium mb-1 block">Language</label>
-                        <select
-                            value={selectedLanguage}
-                            onChange={(e) => {
-                                setSelectedLanguage(e.target.value);
-                                voiceService.setLanguage(e.target.value);
-                            }}
-                            className="w-full p-2 rounded border bg-background text-sm"
-                        >
-                            {voiceService.getAvailableLanguages().map((lang) => (
-                                <option key={lang.code} value={lang.code}>
-                                    {lang.name}
-                                </option>
-                            ))}
-                        </select>
-                    </div>
-                    <div className="flex items-center justify-between">
-                        <label className="text-xs font-medium">Continuous Listening</label>
-                        <input
-                            type="checkbox"
-                            checked={continuousListening}
-                            onChange={(e) => {
-                                setContinuousListening(e.target.checked);
-                                if (e.target.checked) {
-                                    voiceService.enableContinuousListening();
-                                } else {
-                                    voiceService.disableContinuousListening();
-                                }
-                            }}
-                            className="h-4 w-4"
-                        />
-                    </div>
-                    <div className="pt-2 border-t">
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setShowAnalytics(!showAnalytics)}
-                            className="w-full"
-                        >
-                            {showAnalytics ? 'Hide' : 'Show'} Analytics
-                        </Button>
-                    </div>
-                    {showAnalytics && (
-                        <div className="p-3 bg-card rounded border space-y-2">
-                            <h4 className="text-xs font-semibold mb-2">Session Statistics</h4>
-                            <div className="grid grid-cols-2 gap-2 text-xs">
-                                <div>
-                                    <span className="text-muted-foreground">Questions:</span>
-                                    <span className="ml-2 font-medium">{voiceService.getAnalytics().totalQuestions}</span>
-                                </div>
-                                <div>
-                                    <span className="text-muted-foreground">Sessions:</span>
-                                    <span className="ml-2 font-medium">{voiceService.getAnalytics().sessionsCount}</span>
-                                </div>
-                            </div>
-                        </div>
-                    )}
-                </div>
-            )}
-
-            {/* Messages */}
-            <ScrollArea className="flex-1 p-4" ref={scrollAreaRef}>
-                <div className="space-y-4">
-                    {messages.map((message, index) => (
-                        <div
-                            key={index}
-                            className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}
-                        >
-                            <div
-                                className={`max-w-[85%] rounded-lg p-3 text-sm ${message.role === 'user'
-                                    ? 'bg-primary text-primary-foreground'
-                                    : 'bg-muted'
-                                    }`}
-                            >
-                                <ReactMarkdown>{message.content}</ReactMarkdown>
-                            </div>
-                        </div>
-                    ))}
-                </div>
-            </ScrollArea>
-
-            {/* Microphone Button */}
-            <div className="p-4 border-t bg-card">
-                <Button
+                {/* The Orb */}
+                <div
+                    className="relative w-64 h-64 md:w-48 md:h-48 flex items-center justify-center cursor-pointer transition-all duration-500 group"
                     onClick={() => {
                         if (voiceState === 'speaking') {
-                            // Interrupt: Stop speaking and start listening
                             voiceService.stopSpeaking();
                             setTimeout(() => voiceService.startListening(), 100);
                         } else if (voiceState === 'processing') {
-                            // Cancel processing
                             setVoiceState('idle');
                         } else {
                             toggleListening();
                         }
                     }}
-                    className={`w-full h-16 text-lg font-semibold transition-all ${voiceState === 'listening'
-                        ? 'bg-green-500 hover:bg-green-600 animate-pulse'
-                        : voiceState === 'speaking'
-                            ? 'bg-amber-500 hover:bg-amber-600 animate-pulse'
-                            : 'bg-gradient-to-r from-purple-500 to-blue-500 hover:from-purple-600 hover:to-blue-600'
-                        }`}
                 >
-                    {voiceState === 'listening' ? (
-                        <>
-                            <MicOff className="w-6 h-6 mr-2" />
-                            Stop Listening
-                        </>
-                    ) : voiceState === 'speaking' ? (
-                        <>
-                            <Mic className="w-6 h-6 mr-2" />
-                            Tap to Interrupt
-                        </>
-                    ) : (
-                        <>
-                            <Mic className="w-6 h-6 mr-2" />
-                            {voiceState === 'processing' ? 'Cancel' : 'Push to Talk'}
-                        </>
+                    {/* Core Glow (Pulsing) */}
+                    <div className={`absolute inset-0 rounded-full blur-3xl transition-all duration-1000
+                        ${voiceState === 'listening' ? 'bg-green-500/40 animate-pulse scale-125' :
+                            voiceState === 'speaking' ? `${getMoodColor()} animate-pulse scale-110` :
+                                voiceState === 'processing' ? 'bg-blue-500/40 animate-pulse' :
+                                    'bg-indigo-500/20 scale-90'}`}
+                    />
+
+                    {/* Outer Ring 1 (Spinning/Reacting) */}
+                    <div className={`absolute inset-0 rounded-full border-2 border-white/10 transition-all duration-700
+                        ${voiceState === 'listening' ? 'border-green-500/50 scale-110 animate-[spin_4s_linear_infinite]' :
+                            voiceState === 'speaking' ? `${getMoodBorderColor()} scale-105 animate-[spin_8s_linear_infinite]` :
+                                voiceState === 'processing' ? 'border-blue-500/50 scale-100 animate-[spin_1s_linear_infinite]' :
+                                    'scale-100'}`}
+                    />
+
+                    {/* Outer Ring 2 (Counter Spin) */}
+                    <div className={`absolute inset-2 rounded-full border border-white/5 transition-all duration-700
+                        ${voiceState === 'listening' ? 'border-green-500/30 scale-105 animate-[spin_6s_linear_infinite_reverse]' :
+                            voiceState === 'speaking' ? 'scale-100 animate-[spin_10s_linear_infinite_reverse]' :
+                                'scale-95'}`}
+                    />
+
+                    {/* Center Icon / Core */}
+                    <div className={`relative z-10 w-48 h-48 md:w-32 md:h-32 rounded-full border bg-black/40 backdrop-blur-md flex items-center justify-center transition-all duration-500
+                        ${voiceState === 'listening' ? 'border-green-500 shadow-[0_0_30px_rgba(34,197,94,0.3)]' :
+                            voiceState === 'speaking' ? 'border-purple-500 shadow-[0_0_30px_rgba(168,85,247,0.3)]' :
+                                voiceState === 'processing' ? 'border-blue-500 shadow-[0_0_30px_rgba(59,130,246,0.3)]' :
+                                    'border-white/10 hover:border-white/30 shadow-lg'}`}
+                    >
+                        {voiceState === 'listening' ? (
+                            <Mic className="w-16 h-16 md:w-12 md:h-12 text-green-400 animate-pulse" />
+                        ) : voiceState === 'speaking' ? (
+                            <div className="flex gap-1 items-center justify-center">
+                                <div className="w-2 h-8 md:w-1.5 md:h-6 bg-purple-400 animate-[bounce_1s_infinite]" style={{ animationDelay: '0ms' }} />
+                                <div className="w-2 h-12 md:w-1.5 md:h-10 bg-purple-400 animate-[bounce_1s_infinite]" style={{ animationDelay: '200ms' }} />
+                                <div className="w-2 h-8 md:w-1.5 md:h-6 bg-purple-400 animate-[bounce_1s_infinite]" style={{ animationDelay: '400ms' }} />
+                            </div>
+                        ) : voiceState === 'processing' ? (
+                            <Loader2 className="w-16 h-16 md:w-12 md:h-12 text-blue-400 animate-spin" />
+                        ) : (
+                            <Mic className="w-16 h-16 md:w-12 md:h-12 text-white/50 group-hover:text-white transition-colors" />
+                        )}
+                    </div>
+                </div>
+
+                {/* Status Text */}
+                <div className="mt-12 text-center h-12">
+                    <p className="text-xl md:text-lg font-light tracking-widest text-white/80 uppercase animate-in fade-in slide-in-from-bottom-2">
+                        {voiceState === 'listening' ? 'Listening...' :
+                            voiceState === 'speaking' ? 'Speaking...' :
+                                voiceState === 'processing' ? 'Processing...' :
+                                    'Tap to Speak'}
+                    </p>
+                    {currentTranscript && (
+                        <p className="mt-2 text-base md:text-sm text-white/40 max-w-sm md:max-w-md truncate px-4 animate-in fade-in">
+                            "{currentTranscript}"
+                        </p>
                     )}
-                </Button>
-                <p className="text-xs text-center text-muted-foreground mt-2">
-                    Click and speak your question
-                </p>
+                </div>
+
+                {/* Minimal Controls */}
+                <div className="absolute bottom-16 md:bottom-12 flex gap-6 z-50 items-center">
+                    {/* Language Switcher */}
+                    <div className="relative group/lang">
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            className="rounded-full bg-white/5 hover:bg-white/10 text-white/70 w-12 h-12 md:w-10 md:h-10"
+                            title="Change Language"
+                        >
+                            <Globe className="w-6 h-6 md:w-5 md:h-5" />
+                        </Button>
+
+                        {/* Language Menu (Hover/Focus) */}
+                        <div className="absolute bottom-full left-1/2 -translate-x-1/2 pb-4 w-48 hidden group-hover/lang:block hover:block z-50">
+                            <div className="bg-black/80 backdrop-blur-md border border-white/10 rounded-xl overflow-hidden">
+                                <div className="max-h-64 overflow-y-auto py-2">
+                                    {voiceService.getAvailableLanguages().map((lang) => (
+                                        <button
+                                            key={lang.code}
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                voiceService.setLanguage(lang.code);
+                                                // Force state update to reflect new voice
+                                                setSelectedVoice(lang.code);
+                                                // Optional: Speak a confirmation? No, keep it fast.
+                                            }}
+                                            className={`w-full text-left px-4 py-2 text-sm hover:bg-white/10 transition-colors ${voiceService.getSettings().language === lang.code ? 'text-indigo-400 font-bold' : 'text-white/70'
+                                                }`}
+                                        >
+                                            {lang.name}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Voice/Accent Switcher */}
+                    <div className="relative group/voice">
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            className="rounded-full bg-white/5 hover:bg-white/10 text-white/70 w-12 h-12 md:w-10 md:h-10"
+                            title="Change Voice / Accent"
+                        >
+                            <AudioLines className="w-6 h-6 md:w-5 md:h-5" />
+                        </Button>
+
+                        {/* Voice Menu (Hover/Focus) */}
+                        <div className="absolute bottom-full left-1/2 -translate-x-1/2 pb-4 w-64 hidden group-hover/voice:block hover:block z-50">
+                            <div className="bg-black/80 backdrop-blur-md border border-white/10 rounded-xl overflow-hidden">
+                                <div className="max-h-64 overflow-y-auto py-2">
+                                    <div className="px-4 py-1 text-xs text-white/40 uppercase tracking-widest font-semibold border-b border-white/5 mb-1">
+                                        Available Voices
+                                    </div>
+                                    {voiceService.getAvailableVoices()
+                                        .filter(v => v.lang.startsWith(voiceService.getSettings().language.split('-')[0])) // Fuzzy match language
+                                        .map((voice) => (
+                                            <button
+                                                key={voice.name}
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    voiceService.updateSettings({ selectedVoice: voice.name });
+                                                    setSelectedVoice(voice.name);
+                                                    // Preview the voice
+                                                    voiceService.speak("Hello, I am your new voice assistant.");
+                                                }}
+                                                className={`w-full text-left px-4 py-2 text-sm hover:bg-white/10 transition-colors truncate ${selectedVoice === voice.name ? 'text-indigo-400 font-bold' : 'text-white/70'
+                                                    }`}
+                                                title={voice.name} // Tooltip for full name
+                                            >
+                                                {voice.name.replace(/Microsoft|Google/g, '').trim()}
+                                            </button>
+                                        ))}
+                                    {voiceService.getAvailableVoices().filter(v => v.lang.startsWith(voiceService.getSettings().language.split('-')[0])).length === 0 && (
+                                        <div className="px-4 py-2 text-sm text-white/50 italic">
+                                            No voices found for this language.
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={toggleMute}
+                        className="rounded-full bg-white/5 hover:bg-white/10 text-white/70 w-12 h-12 md:w-10 md:h-10"
+                        title={isMuted ? "Unmute" : "Mute"}
+                    >
+                        {isMuted ? <VolumeX className="w-6 h-6 md:w-5 md:h-5" /> : <Volume2 className="w-6 h-6 md:w-5 md:h-5" />}
+                    </Button>
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={clearConversation}
+                        className="rounded-full bg-white/5 hover:bg-white/10 text-white/70 w-12 h-12 md:w-10 md:h-10"
+                        title="Clear Memory"
+                    >
+                        <Trash2 className="w-6 h-6 md:w-5 md:h-5" />
+                    </Button>
+                </div>
             </div>
         </div>
     );
