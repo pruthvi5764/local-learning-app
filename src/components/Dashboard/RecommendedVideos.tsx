@@ -84,17 +84,17 @@ export const RecommendedVideos = memo(function RecommendedVideos() {
     }
 
     return (
-        <section className="py-6">
-            <div className="flex items-center justify-between mb-8 px-1">
+        <section className="py-6 -mx-6">
+            <div className="flex items-center justify-between mb-6 px-6">
                 <h3 className="text-2xl font-black text-white tracking-tighter">Learning Picks</h3>
             </div>
 
-            <div className="flex gap-8 overflow-x-auto pb-10 px-1 no-scrollbar snap-x">
+            <div className="flex gap-5 overflow-x-auto pb-8 px-6 no-scrollbar snap-x snap-mandatory scroll-smooth">
                 {videos.map((video, idx) => (
                     <div
                         key={idx}
                         onClick={() => navigate(`/watch/${encodeURIComponent(video.id)}`)}
-                        className="group snap-center min-w-[320px] bg-[#0d0d0d] border border-white/5 rounded-[2.5rem] overflow-hidden cursor-pointer active:scale-95 transition-all shadow-black/40 shadow-2xl"
+                        className="group snap-center min-w-[300px] w-[82vw] bg-[#0d0d0d] border border-white/5 rounded-[2.5rem] overflow-hidden cursor-pointer active:scale-[0.98] transition-all shadow-black/40 shadow-2xl flex-shrink-0"
                     >
                         {/* Thumbnail Container */}
                         <div className="relative aspect-video w-full overflow-hidden bg-slate-50">
