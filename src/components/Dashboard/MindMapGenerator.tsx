@@ -658,9 +658,11 @@ export function MindMapEditor({ initialData, onClose, isFullScreen = false }: Mi
             {/* Background Orbs */}
             <div className="absolute top-[-10%] right-[-10%] w-[500px] h-[500px] bg-indigo-600/20 rounded-full blur-[120px] pointer-events-none mix-blend-screen z-0" />
             <div className="absolute bottom-[-10%] left-[-10%] w-[500px] h-[500px] bg-purple-600/10 rounded-full blur-[100px] pointer-events-none z-0" />
-            {/* 1. Floating Toolbar (Top Center) */}
             {nodes.length === 0 && (
-                <div className="absolute top-6 left-1/2 -translate-x-1/2 z-40 w-full max-w-xl px-4 pointer-events-none">
+                <div 
+                    className="absolute left-1/2 -translate-x-1/2 z-40 w-full max-w-xl px-4 pointer-events-none"
+                    style={{ top: 'calc(1.5rem + var(--safe-area-inset-top))' }}
+                >
                     <div className="flex items-center gap-2 pointer-events-auto bg-slate-900/80 backdrop-blur-md border border-slate-800 p-2 rounded-full shadow-lg transition-all focus-within:ring-2 focus-within:ring-indigo-500/20 focus-within:scale-[1.02]">
                         <div className="pl-3 pr-2 text-indigo-500">
                             <Brain className="h-5 w-5" />
@@ -696,7 +698,10 @@ export function MindMapEditor({ initialData, onClose, isFullScreen = false }: Mi
 
 
             {/* 2. Floating Actions (Top Right) */}
-            <div className={`absolute z-40 flex items-center gap-2 ${isFullScreen ? 'top-6 right-6' : 'top-6 right-6'}`}>
+            <div 
+                className="absolute z-40 flex items-center gap-2 right-6"
+                style={{ top: 'calc(1.5rem + var(--safe-area-inset-top))' }}
+            >
                 {nodes.length > 0 && (
                     <>
                         <Button

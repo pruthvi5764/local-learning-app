@@ -79,7 +79,10 @@ export function AnalysisReportView() {
     }
 
     return (
-        <div className="min-h-screen bg-[#0a0a0a] text-white p-6 md:p-12 overflow-y-auto">
+        <div 
+            className="min-h-screen bg-[#0a0a0a] text-white px-6 md:px-12 overflow-y-auto"
+            style={{ paddingTop: 'calc(1.5rem + var(--safe-area-inset-top))' }}
+        >
             <div className="max-w-6xl mx-auto space-y-8">
 
                 {/* Header */}

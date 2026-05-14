@@ -1,5 +1,6 @@
 import * as Icons from "lucide-react";
 import { useAppStore } from "@/store/useAppStore";
+import { cn } from "@/lib/utils";
 import { SEO } from "@/components/SEO";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -53,7 +54,8 @@ export default function CourseLibrary() {
                 navigatePath: `/category/${cat.id}`, // Navigate to Roadmap Overview (CategoryView) instead of first topic
                 isRoadmap: true,
                 level: cat.level,
-                totalTopics: cat.topics?.length || 0
+                totalTopics: cat.topics?.length || 0,
+                estimatedRemainingMinutes: cat.aiMetrics?.estimatedRemainingMinutes
             };
         });
 
@@ -136,6 +138,14 @@ export default function CourseLibrary() {
                                         <div className="flex items-center gap-1.5">
                                             <span className="text-[9px] text-indigo-400 font-black">•</span>
                                             <span className="text-[9px] text-indigo-400/80 font-black tracking-tighter">{item.progress || 0}%</span>
+                                            {item.estimatedRemainingMinutes !== undefined && (
+                                                <>
+                                                    <span className="text-[9px] text-indigo-400 font-black">•</span>
+                                                    <span className="text-[9px] text-orange-400/80 font-black tracking-tighter">
+                                                        ETA {Math.floor(item.estimatedRemainingMinutes / 60)}h
+                                                    </span>
+                                                </>
+                                            )}
                                         </div>
                                     )}
                                 </div>
@@ -173,7 +183,10 @@ export default function CourseLibrary() {
 
             <SEO title="Course Library" />
 
-            <div className="max-w-7xl mx-auto space-y-8 relative z-10 pb-20 pt-6 px-4">
+            <div 
+                className="max-w-7xl mx-auto space-y-8 relative z-10 pb-20 px-4"
+                style={{ paddingTop: 'calc(1.5rem + var(--safe-area-inset-top))' }}
+            >
                 {/* Header */}
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 md:gap-8">
                     <div className="flex items-center gap-4 md:gap-6">

@@ -80,7 +80,10 @@ export default function DailyTaskView() {
     };
 
     return (
-        <div className="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 p-6">
+        <div 
+            className="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 px-6"
+            style={{ paddingTop: 'calc(1.5rem + var(--safe-area-inset-top))' }}
+        >
             <div className="max-w-4xl mx-auto">
                 {/* Header */}
                 <div className="mb-8">

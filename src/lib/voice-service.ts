@@ -65,7 +65,7 @@ export interface VoiceServiceCallbacks {
 
 class VoiceService {
     private recognition: SpeechRecognition | null = null;
-    private synthesis: SpeechSynthesis;
+    private synthesis: SpeechSynthesis | null;
     private state: VoiceState = 'idle';
     private mood: VoiceMood = 'neutral';
     private listeners: VoiceServiceCallbacks[] = [];
@@ -91,7 +91,10 @@ class VoiceService {
     private readonly STORAGE_KEY = 'ai-tutor-voice-settings';
 
     constructor() {
-        this.synthesis = window.speechSynthesis;
+        this.synthesis = typeof window !== 'undefined' ? (window.speechSynthesis ?? null) : null;
+        if (!this.synthesis) {
+            console.warn('Speech synthesis is not available on this device/browser.');
+        }
         this.loadSettings();
         this.initializeRecognition();
     }
@@ -261,7 +264,7 @@ class VoiceService {
      * Get available voices
      */
     getAvailableVoices(): SpeechSynthesisVoice[] {
-        return this.synthesis.getVoices();
+        return this.synthesis?.getVoices() ?? [];
     }
 
     /**
@@ -368,6 +371,12 @@ class VoiceService {
      */
     speak(text: string, language?: string): Promise<void> {
         return new Promise((resolve) => {
+            if (!this.synthesis) {
+                this.notifyListeners('onError', 'Text-to-speech is not available on this device.');
+                resolve();
+                return;
+            }
+
             // Stop any ongoing speech
             this.stopSpeaking();
 
@@ -487,6 +496,8 @@ class VoiceService {
      * Stop speaking
      */
     stopSpeaking() {
+        if (!this.synthesis) return;
+
         if (this.synthesis.speaking) {
             this.synthesis.cancel();
             if (this.state === 'speaking') {
@@ -500,6 +511,8 @@ class VoiceService {
      * Pause speaking
      */
     pauseSpeaking() {
+        if (!this.synthesis) return;
+
         if (this.synthesis.speaking && !this.synthesis.paused) {
             this.synthesis.pause();
             this.setState('paused');
@@ -510,6 +523,8 @@ class VoiceService {
      * Resume speaking
      */
     resumeSpeaking() {
+        if (!this.synthesis) return;
+
         if (this.synthesis.paused) {
             this.synthesis.resume();
             this.setState('speaking');
@@ -520,7 +535,7 @@ class VoiceService {
      * Check if currently speaking
      */
     isSpeaking(): boolean {
-        return this.synthesis.speaking;
+        return this.synthesis?.speaking ?? false;
     }
 
     /**

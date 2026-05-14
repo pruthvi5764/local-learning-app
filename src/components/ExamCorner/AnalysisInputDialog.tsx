@@ -1,15 +1,21 @@
 // Step 2B: Analysis Input Dialog
 // Calm, neutral UI for collecting syllabus text and model papers
 
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
-import { FileText, Upload, X, ShieldAlert, Zap, Database, CheckCircle2, ChevronRight } from 'lucide-react';
+import { FileText, Upload, X, ShieldAlert, Zap, Database, CheckCircle2, ChevronRight, Globe } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import { cn } from '@/lib/utils';
+
+interface PreloadedAnalysisData {
+    syllabusText?: string;
+    modelPapers?: File[];
+    source?: string;        // e.g., 'url-import'
+}
 
 interface AnalysisInputDialogProps {
     open: boolean;
@@ -17,6 +23,7 @@ interface AnalysisInputDialogProps {
     examId: string;
     examName: string;
     onGenerate: (syllabusText?: string, modelPapers?: File[]) => void;
+    preloadedData?: PreloadedAnalysisData;  // NEW: pre-filled from URL import
 }
 
 export function AnalysisInputDialog({
@@ -24,12 +31,34 @@ export function AnalysisInputDialog({
     onOpenChange,
     examId,
     examName,
-    onGenerate
+    onGenerate,
+    preloadedData
 }: AnalysisInputDialogProps) {
     const isMobile = useIsMobile();
     const [syllabusText, setSyllabusText] = useState('');
     const [modelPapers, setModelPapers] = useState<File[]>([]);
     const [loading, setLoading] = useState(false);
+
+    // Tracks whether we have already injected preloadedData for this dialog open session.
+    // Without this, every re-render while the dialog is open (e.g. after user edits) would
+    // re-inject the URL-import data and wipe the user's manual changes.
+    const injectedRef = useRef(false);
+
+    useEffect(() => {
+        if (open) {
+            // First time this dialog opens in this session: inject preloaded data once only
+            if (!injectedRef.current && preloadedData) {
+                if (preloadedData.syllabusText) setSyllabusText(preloadedData.syllabusText);
+                if (preloadedData.modelPapers?.length) setModelPapers(preloadedData.modelPapers);
+                injectedRef.current = true;
+            }
+        } else {
+            // Dialog closed — reset the guard and the form for next open
+            injectedRef.current = false;
+            setSyllabusText('');
+            setModelPapers([]);
+        }
+    }, [open, preloadedData]);
 
     const triggerHaptic = async (style: ImpactStyle = ImpactStyle.Light) => {
         try {
@@ -118,6 +147,29 @@ export function AnalysisInputDialog({
                 </div>
 
                 <div className="flex-1 overflow-y-auto px-6 py-6 custom-scrollbar space-y-6">
+                    {/* Pre-loaded data banner */}
+                    {preloadedData && (preloadedData.syllabusText || preloadedData.modelPapers?.length) && (
+                        <motion.div
+                            initial={{ opacity: 0, y: -10 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            className="flex items-start gap-3 p-3.5 bg-blue-500/10 border border-blue-500/20 rounded-xl"
+                        >
+                            <Globe className="h-4 w-4 text-blue-400 shrink-0 mt-0.5" />
+                            <div>
+                                <p className="text-sm font-medium text-blue-300">Pre-loaded from URL Import</p>
+                                <p className="text-xs text-blue-400/70 mt-0.5">
+                                    {preloadedData.syllabusText
+                                        ? `Syllabus: ${Math.round(preloadedData.syllabusText.length / 100) * 100} chars · `
+                                        : ''}
+                                    {preloadedData.modelPapers?.length
+                                        ? `${preloadedData.modelPapers.length} paper(s) attached`
+                                        : ''}
+                                    {' '}— You can edit or supplement below.
+                                </p>
+                            </div>
+                        </motion.div>
+                    )}
+
                     {/* Data Ingestion Zone - Syllabus */}
                     <motion.div
                         initial={{ opacity: 0, y: 10 }}

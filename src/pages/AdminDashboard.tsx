@@ -16,7 +16,10 @@ export default function AdminDashboard() {
 
     if (!user || user.email !== authorizedEmail) {
         return (
-            <div className="flex flex-col items-center justify-center h-full bg-[#060b26] text-white p-6 md:p-12 font-sans overflow-hidden text-center">
+            <div 
+                className="flex flex-col items-center justify-center h-full bg-[#060b26] text-white px-6 md:px-12 font-sans overflow-hidden text-center"
+                style={{ paddingTop: 'var(--safe-area-inset-top)' }}
+            >
                 <div className="h-24 w-24 rounded-full bg-red-500/10 flex items-center justify-center mb-6 animate-pulse">
                     <Shield className="h-10 w-10 text-red-500" />
                 </div>
@@ -56,7 +59,10 @@ export default function AdminDashboard() {
     };
 
     return (
-        <div className="flex flex-col h-full bg-[#060b26] text-white p-6 md:p-12 font-sans overflow-hidden">
+        <div 
+            className="flex flex-col h-full bg-[#060b26] text-white px-6 md:px-12 font-sans overflow-hidden"
+            style={{ paddingTop: 'calc(1.5rem + var(--safe-area-inset-top))' }}
+        >
             {/* Header */}
             <div className="flex items-center justify-between mb-8">
                 <div>

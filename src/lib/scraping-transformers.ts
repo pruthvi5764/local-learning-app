@@ -3,6 +3,7 @@
 
 import type { ScrapedEducationalContent, CourseData, ExamData, TopicData } from './intelligent-scraper';
 import type { PredefinedExamConfig, ExamAnalysis, ExamTopic } from '@/types/examTypes';
+import type { ForensicDrillResult } from './exam-forensic-driller';
 
 /**
  * Transform scraped content into PredefinedExamConfig format
@@ -239,4 +240,110 @@ export function createStudySchedule(topics: TopicData[], startDate: Date, examDa
     }
 
     return schedule;
+}
+
+/**
+/**
+ * Forensic drill metadata — passed separately to the store so it can be
+ * persisted on ExamTruth.syllabusText (which already exists on the type).
+ * Does NOT require a new field on PredefinedExamConfig.
+ */
+export interface ForensicDrillMeta {
+    syllabusText?: string;
+    syllabusUrl?: string;
+    importantDates: import('./exam-forensic-driller').ImportantDates;
+    analysisReadiness: import('./exam-forensic-driller').AnalysisReadiness;
+    failedDownloads: string[];
+    downloadedFiles: File[]; // For pre-loading the analysis dialog
+}
+
+/**
+ * Transform a ForensicDrillResult into a [PredefinedExamConfig, ForensicDrillMeta] tuple.
+ *
+ * The config is used to create the exam in the store.
+ * The meta is passed to createPredefinedExam so ExamTruth.syllabusText is populated
+ * and the analysis dialog is pre-filled correctly.
+ *
+ * No force-casts. No undefined fields. Compiler-verified.
+ */
+export function transformForensicDrillToExamConfig(
+    drill: ForensicDrillResult
+): [PredefinedExamConfig, ForensicDrillMeta] {
+    const timestamp = Date.now();
+    const year = new Date().getFullYear();
+
+    // Build subjects (sparse — enriched after analysis confirms syllabus)
+    const subjects = [
+        {
+            id: 'subject-general',
+            name: drill.examName,
+            topics: [] as import('@/types/examTypes').ExamTopic[],
+            weightage: 100
+        }
+    ];
+
+    // Map pattern sections to ExamSection[]
+    const patternSections = (drill.examPattern.sections || []).map((s, i) => ({
+        id: `section-${i}`,
+        name: s,
+        totalQuestions: Math.floor(
+            (drill.examPattern.questionCount || 90) /
+            Math.max(1, drill.examPattern.sections?.length || 1)
+        ),
+        marksPerQuestion: 4,
+        questionType: 'mcq' as const,
+        optional: false
+    }));
+
+    const totalMarks = drill.examPattern.totalMarks || 300;
+    const duration = drill.examPattern.duration || 180;
+
+    // Bug 4 fix: ExamMode is 'computer-based' | 'paper-based' | 'mixed'
+    // 'pen-paper' is NOT in the union. Map 'offline' → 'paper-based'.
+    const mode: import('@/types/examTypes').ExamMode =
+        drill.examPattern.mode === 'offline' ? 'paper-based' : 'computer-based';
+
+    const config: PredefinedExamConfig = {
+        id: `drilled-${timestamp}`,
+        version: 'v1',
+        name: drill.examName,
+        year,
+        conductingBody: 'URL Import',
+        mode,
+        durationMinutes: duration,
+        description: `Forensically imported from ${drill.examUrl}`,
+        subjects,
+        questionRule: {
+            totalQuestionsShown: drill.examPattern.questionCount || 90,
+            questionsToAttempt: drill.examPattern.questionCount || 90,
+            isOptional: false
+        },
+        markingScheme: {
+            totalMarks,
+            sections: patternSections.length > 0
+                ? patternSections
+                : [{ id: 'section-0', name: 'General', totalQuestions: 90,
+                     marksPerQuestion: 4, questionType: 'mcq' as const, optional: false }],
+            negativeMarking: {
+                enabled: (drill.examPattern.negativeMarking || 0) > 0,
+                deduction: drill.examPattern.negativeMarking || 0
+            },
+            timeLimit: duration
+        },
+        permissions: { canEdit: true, canDelete: true, canAnalyze: true },
+        createdAt: new Date()
+    };
+
+    // Bug 3 fix: forensic metadata is returned separately, not stuffed into
+    // PredefinedExamConfig which has no metadata field.
+    const meta: ForensicDrillMeta = {
+        syllabusText: drill.syllabusText,
+        syllabusUrl: drill.syllabusUrl,
+        importantDates: drill.importantDates,
+        analysisReadiness: drill.analysisReadiness,
+        failedDownloads: drill.failedDownloads,
+        downloadedFiles: drill.downloadedFiles
+    };
+
+    return [config, meta];
 }

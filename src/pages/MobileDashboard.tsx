@@ -3,13 +3,17 @@ import { useAppStore } from "@/store/useAppStore";
 import { StoriesWidget } from "@/components/Dashboard/StoriesWidget";
 import { RecommendedVideos } from "@/components/Dashboard/RecommendedVideos";
 import { SEO } from "@/components/SEO";
-import { Zap, Sparkles, BrainCircuit, Brain, BookOpen, ArrowRight, Headphones, User as UserIcon, LogOut, Heart, PlayCircle, ChevronRight, Headset } from "lucide-react";
+import { Zap, Sparkles, BrainCircuit, Brain, BookOpen, ArrowRight, Headphones, User as UserIcon, LogOut, Heart, PlayCircle, ChevronRight, Headset, Target } from "lucide-react";
 import { motion } from "framer-motion";
 import { LiveAvatar } from "@/components/AITutor/LiveAvatar";
 import { useNavigate } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { useState, useMemo } from "react";
 import { useLoverStore } from "@/store/useLoverStore";
+import { GoalStatusWidget } from "@/components/DashboardWidgets";
+import { cn } from "@/lib/utils";
+
+import { SegmentedProgressBar } from "@/components/ui/segmented-progress-bar";
 
 export default function MobileDashboard() {
     const { user, categories, setUser, toggleAssistant, userProgress } = useAppStore();
@@ -51,11 +55,20 @@ export default function MobileDashboard() {
     }, []);
 
     return (
-        <div className="min-h-screen vibrant-black grainy-texture-dark text-white pb-32 relative overflow-x-hidden pt-[70px]">
+        <div 
+            className="min-h-screen vibrant-black grainy-texture-dark text-white pb-32 relative overflow-x-hidden"
+            style={{ paddingTop: 'calc(70px + var(--safe-area-inset-top))' }}
+        >
             <SEO title="Home" />
 
             {/* 1. FIXED VIBRANT BLACK HEADER */}
-            <header className="fixed top-0 left-0 right-0 z-50 bg-black/95 backdrop-blur-xl border-b border-white/5 px-6 h-[70px] flex items-center justify-between">
+            <header 
+                className="fixed top-0 left-0 right-0 z-50 bg-black/95 backdrop-blur-xl border-b border-white/5 px-6 flex items-center justify-between"
+                style={{ 
+                    height: 'calc(70px + var(--safe-area-inset-top))',
+                    paddingTop: 'var(--safe-area-inset-top)' 
+                }}
+            >
                 <div className="flex items-center gap-3">
                     <div 
                         onClick={() => navigate('/profile')}
@@ -79,6 +92,13 @@ export default function MobileDashboard() {
                 </div>
                 
                 <div className="flex items-center gap-3">
+                    <div 
+                        onClick={() => navigate('/goals')}
+                        className="h-9 w-9 rounded-xl bg-indigo-600/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400 hover:text-white hover:bg-indigo-600/20 hover:border-indigo-500/40 transition-all cursor-pointer shadow-lg shadow-indigo-500/5 active:scale-90"
+                        title="Study Goals"
+                    >
+                        <Target className="h-5 w-5" />
+                    </div>
                     <div 
                         onClick={() => navigate('/support')}
                         className="h-9 w-9 rounded-xl bg-violet-600/10 border border-violet-500/20 flex items-center justify-center text-violet-400 hover:text-white hover:bg-violet-600/20 hover:border-violet-500/40 transition-all cursor-pointer shadow-lg shadow-violet-500/5 active:scale-90"
@@ -113,31 +133,58 @@ export default function MobileDashboard() {
                             <div className="relative z-10 flex flex-col gap-3">
                                 <div>
                                     <div className="flex items-center gap-2 mb-2">
-                                        <div className="h-1 w-1 rounded-full bg-blue-500" />
-                                        <span className="text-[9px] text-blue-400 font-black uppercase tracking-[0.2em]">{currentCourse.title}</span>
+                                        <div className={cn("h-1 w-1 rounded-full", currentCourse.scheduleStatus === 'delayed' ? "bg-rose-500" : currentCourse.scheduleStatus === 'at-risk' ? "bg-orange-500" : "bg-blue-500")} />
+                                        <span className={cn(
+                                            "text-[9px] font-black uppercase tracking-[0.2em]",
+                                            currentCourse.scheduleStatus === 'delayed' ? "text-rose-400" : currentCourse.scheduleStatus === 'at-risk' ? "text-orange-400" : "text-blue-400"
+                                        )}>
+                                            {currentCourse.scheduleStatus ? `${currentCourse.scheduleStatus.replace('-', ' ')} pacing` : currentCourse.title}
+                                        </span>
                                     </div>
                                     <h2 className="text-lg font-black text-white leading-tight tracking-tighter">
                                         {nextSubTopic?.title || "Topic Overview"}
                                     </h2>
                                 </div>
 
+                                {currentCourse.scheduleStatus && currentCourse.scheduleStatus !== 'healthy' && (
+                                    <div className={cn(
+                                        "absolute top-8 right-8 px-2 py-0.5 rounded-sm border text-[7px] font-black uppercase tracking-widest animate-pulse",
+                                        currentCourse.scheduleStatus === 'at-risk' ? "text-orange-400 border-orange-500/30 bg-orange-500/10" : "text-rose-400 border-rose-500/30 bg-rose-500/10"
+                                    )}>
+                                        Action Required
+                                    </div>
+                                )}
+
                                 {/* Mini Progress Bar */}
-                                <div className="space-y-1.5 mt-1">
-                                    <div className="flex justify-between items-center text-[8px] font-black uppercase tracking-widest text-slate-500">
-                                        <span>Course Completion</span>
-                                        <span className="text-blue-400">{(currentCourse?.totalProgress || 0)}%</span>
+                                <div className="space-y-2 mt-1">
+                                    <div className="flex justify-between items-end mb-1">
+                                        <div className="flex flex-col">
+                                            <span className="text-[8px] font-black text-slate-500 uppercase tracking-widest leading-none">Course Progress</span>
+                                            {currentCourse.aiMetrics && (
+                                                <div className="flex items-center gap-1.5 mt-1">
+                                                    <div className="h-1 w-1 rounded-full bg-blue-500 animate-pulse" />
+                                                    <span className="text-[8px] font-black text-blue-400/80 uppercase tracking-widest">
+                                                        {(currentCourse.aiMetrics.efficiencyIndex / 100).toFixed(1)}x Speed
+                                                    </span>
+                                                </div>
+                                            )}
+                                        </div>
+                                        <span className="text-sm font-black text-white tracking-tighter leading-none">{(currentCourse?.totalProgress || 0)}%</span>
                                     </div>
-                                    <div className="h-1 w-full bg-white/5 rounded-full overflow-hidden">
-                                        <div 
-                                            className="h-full bg-blue-500 shadow-[0_0_10px_rgba(59,130,246,0.5)] transition-all duration-1000"
-                                            style={{ width: `${currentCourse?.totalProgress || 0}%` }}
-                                        />
-                                    </div>
+                                    <SegmentedProgressBar 
+                                        completed={currentCourse.aiMetrics?.progressSegments.completed || currentCourse.totalProgress}
+                                        inProgress={currentCourse.aiMetrics?.progressSegments.inProgress || 0}
+                                        height="h-1.5"
+                                    />
                                 </div>
                             </div>
                         </div>
                     </section>
                 )}
+
+                <section>
+                    <GoalStatusWidget />
+                </section>
 
                 {/* 4. PREMIUM STUDY TOOLKIT (Bento-Stack) */}
                 <section className="space-y-6">
@@ -204,6 +251,26 @@ export default function MobileDashboard() {
                             <div className="relative shrink-0 w-20 h-20 flex items-center justify-center">
                                 <div className="absolute inset-0 bg-blue-400/5 blur-2xl rounded-full" />
                                 <Sparkles className="h-10 w-10 text-blue-400" strokeWidth={1.5} fill="currentColor" fillOpacity={0.15} />
+                            </div>
+                        </div>
+
+                        {/* Course Library */}
+                        <div 
+                            onClick={() => navigate('/library')} 
+                            className="relative bg-[#0d0d0d] border border-white/5 rounded-[2rem] p-6 shadow-2xl flex items-center justify-between min-h-[110px] cursor-pointer group active:scale-[0.98] transition-all"
+                        >
+                            <div className="flex-1 z-10">
+                                <div className="flex items-center gap-2 mb-1.5">
+                                    <div className="h-1.5 w-1.5 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.6)]" />
+                                    <span className="text-[10px] text-emerald-400 font-black uppercase tracking-widest text-opacity-80">Knowledge Hub</span>
+                                </div>
+                                <h3 className="font-black text-white text-xl leading-tight">Course Library</h3>
+                                <p className="text-xs text-slate-500 font-bold leading-tight mt-1.5 max-w-[200px]">Browse all pathways & deep dives.</p>
+                            </div>
+                            
+                            <div className="relative shrink-0 w-20 h-20 flex items-center justify-center">
+                                <div className="absolute inset-0 bg-emerald-500/5 blur-2xl rounded-full" />
+                                <BookOpen className="h-10 w-10 text-emerald-500" strokeWidth={1.5} fill="currentColor" fillOpacity={0.15} />
                             </div>
                         </div>
 

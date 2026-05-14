@@ -154,7 +154,9 @@ function detectBehavioralState(signals: ExecutionSignal[]): BehavioralState {
     }
 
     // Check completion rate
-    const completionRates = recentSignals.map(s => s.tasksCompleted / s.tasksTotal);
+    const completionRates = recentSignals.map(s =>
+        s.tasksTotal > 0 ? s.tasksCompleted / s.tasksTotal : 0
+    );
     const avgCompletion = completionRates.reduce((sum, rate) => sum + rate, 0) / completionRates.length;
 
     // Check quiz performance (if available)
@@ -249,6 +251,69 @@ function selectTaskMix(
 // STEP 4.5 & 4.6: GENERATE TASKS
 // ============================================================================
 
+// ============================================================================
+// FORENSIC PRIORITY SORTER
+// ============================================================================
+
+interface ScoredTopicOption {
+    topic: string;
+    subtopic?: string;
+    evidenceScore: number; // Higher = appeared more in past papers
+}
+
+/**
+ * Build a forensically-ordered topic pool from the exam syllabus + analysis.
+ * Phase 1-2: prioritize high-evidence (high-appearance) topics first.
+ * Phase 3-5: shift toward low-evidence topics to ensure full coverage.
+ */
+function buildForensicTopicPool(exam: ExamTruth, phase: PreparationPhase): ScoredTopicOption[] {
+    const evidenceMap = new Map<string, number>();
+
+    // Build a lookup from the confirmed analysis report
+    if (exam.analysisReport?.topicEvidence) {
+        for (const ev of exam.analysisReport.topicEvidence) {
+            evidenceMap.set(ev.topicName.toLowerCase(), ev.appearances);
+        }
+    }
+
+    const allOptions: ScoredTopicOption[] = [];
+
+    exam.syllabus.subjects.forEach(subject => {
+        subject.topics.forEach(topic => {
+            const appearances = evidenceMap.get(topic.name.toLowerCase()) ?? 0;
+
+            allOptions.push({
+                topic: `${subject.name}: ${topic.name}`,
+                evidenceScore: appearances
+            });
+
+            topic.subtopics.forEach(sub => {
+                const subName = typeof sub === 'string' ? sub : sub.name;
+                allOptions.push({
+                    topic: `${subject.name}: ${topic.name}`,
+                    subtopic: subName,
+                    evidenceScore: appearances // Inherit parent's score
+                });
+            });
+        });
+    });
+
+    if (allOptions.length === 0) {
+        return [{ topic: 'current syllabus areas', evidenceScore: 0 }];
+    }
+
+    // Phase 1-2 (Foundation + Depth): High-evidence topics go first (most practice data)
+    // Phase 3-5 (Focus/Practice/Revision): Shift toward lower-evidence topics for full coverage
+    const isEarlyPhase = phase.phaseNumber <= 2;
+    allOptions.sort((a, b) =>
+        isEarlyPhase
+            ? b.evidenceScore - a.evidenceScore // High evidence first
+            : a.evidenceScore - b.evidenceScore // Low evidence first (fill gaps)
+    );
+
+    return allOptions;
+}
+
 function generateTasks(
     taskMix: TaskMix,
     loadEnvelope: LoadEnvelope,
@@ -257,84 +322,79 @@ function generateTasks(
     exam: ExamTruth
 ): DailyTask[] {
     const tasks: DailyTask[] = [];
-    let totalMinutes = 0;
 
-    // Helper to pick a random topic and subtopic from the syllabus
-    const pickTopics = (count: number): { topic: string; subtopic?: string }[] => {
-        const allOptions: { topic: string; subtopic?: string }[] = [];
-
-        exam.syllabus.subjects.forEach(subject => {
-            subject.topics.forEach(topic => {
-                allOptions.push({ topic: `${subject.name}: ${topic.name}` });
-                topic.subtopics.forEach(sub => {
-                    allOptions.push({
-                        topic: `${subject.name}: ${topic.name}`,
-                        subtopic: sub.name
-                    });
-                });
-            });
-        });
-
-        if (allOptions.length === 0) {
-            return Array(count).fill({ topic: 'current syllabus areas' });
-        }
-
-        // Shuffle and pick
-        return allOptions
-            .sort(() => 0.5 - Math.random())
-            .slice(0, count);
-    };
-
-    const selectedOptions = pickTopics(10); // Get a larger pool
+    // ── FORENSIC TOPIC POOL (replaces Math.random()) ──────────────────────────
+    const forensicPool = buildForensicTopicPool(exam, phase);
     let optionIndex = 0;
 
     // Helper to create task
-    const createTask = (type: TaskType, description: string, minutes: number, isOptional: boolean = false): DailyTask => ({
+    const createTask = (
+        type: TaskType,
+        description: string,
+        minutes: number,
+        isOptional: boolean = false,
+        forensicReason?: string,
+        evidenceScore?: number
+    ): DailyTask => ({
         id: `task-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
         type,
         description,
         estimatedMinutes: minutes,
-        isOptional
+        isOptional,
+        forensicReason,
+        evidenceScore
     });
+
+    const getForensicReason = (score: number): string => {
+        if (score >= 3) return 'High-evidence topic';
+        if (score >= 1) return 'Prioritized evidence';
+        return phase.phaseNumber <= 2 ? 'Foundational coverage' : 'Structural gap filling';
+    };
 
     // Generate tasks based on mix
     // New Learning
     for (let i = 0; i < taskMix.newLearning; i++) {
         const minutes = behavioralState === 'fatigued' ? 20 : 30;
-        const option = selectedOptions[optionIndex++ % selectedOptions.length];
+        const option = forensicPool[optionIndex++ % forensicPool.length]; // Use forensicPool directly
         const detail = option.subtopic ? `Focus on ${option.subtopic}` : `Explore key concepts`;
         tasks.push(createTask(
             'new-learning',
             `${detail} in ${option.topic}`,
-            minutes
+            minutes,
+            false,
+            getForensicReason(option.evidenceScore),
+            option.evidenceScore
         ));
-        totalMinutes += minutes;
     }
 
     // Revision
     for (let i = 0; i < taskMix.revision; i++) {
         const minutes = behavioralState === 'fatigued' ? 15 : 25;
-        const option = selectedOptions[optionIndex++ % selectedOptions.length];
+        const option = forensicPool[optionIndex++ % forensicPool.length];
         const detail = option.subtopic ? `Revisit ${option.subtopic}` : `Review essential principles`;
         tasks.push(createTask(
             'revision',
             `${detail} of ${option.topic}`,
-            minutes
+            minutes,
+            false,
+            getForensicReason(option.evidenceScore),
+            option.evidenceScore
         ));
-        totalMinutes += minutes;
     }
 
     // Practice
     for (let i = 0; i < taskMix.practice; i++) {
         const minutes = behavioralState === 'fatigued' ? 20 : 30;
-        const option = selectedOptions[optionIndex++ % selectedOptions.length];
+        const option = forensicPool[optionIndex++ % forensicPool.length];
         const detail = option.subtopic ? `Solve problems on ${option.subtopic}` : `Work through application problems`;
         tasks.push(createTask(
             'practice',
             `${detail} for ${option.topic}`,
-            minutes
+            minutes,
+            false,
+            getForensicReason(option.evidenceScore),
+            option.evidenceScore
         ));
-        totalMinutes += minutes;
     }
 
     // Core Recall
@@ -343,9 +403,10 @@ function generateTasks(
         tasks.push(createTask(
             'core-recall',
             'Quick recall of key concepts',
-            minutes
+            minutes,
+            false,
+            'Retention preservation'
         ));
-        totalMinutes += minutes;
     }
 
     // Checkpoint (quiz)
@@ -354,7 +415,8 @@ function generateTasks(
             'checkpoint',
             'Optional checkpoint quiz',
             20,
-            true // Always optional
+            true, // Always optional
+            'Psychological verification'
         ));
     }
 
@@ -364,21 +426,14 @@ function generateTasks(
             'practice',
             'Optional: Try a challenging problem',
             25,
-            true
+            true,
+            'Stretch development'
         ));
     }
 
     // Ensure task count is within bounds (2-5)
     while (tasks.length > 5) {
         tasks.pop();
-    }
-
-    while (tasks.length < 2 && totalMinutes < loadEnvelope.upperBound) {
-        tasks.push(createTask(
-            'revision',
-            'Light review session',
-            15
-        ));
     }
 
     return tasks;

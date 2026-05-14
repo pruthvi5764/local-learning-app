@@ -102,7 +102,7 @@ export function CreateCourseDialog({ trigger, children, className }: CreateCours
                 ),
                 totalProgress: 0,
                 level: level as 'beginner' | 'intermediate' | 'advanced',
-                imageUrl: `https://image.pollinations.ai/prompt/${encodeURIComponent(topic)}%20minimal%20abstract%20wallpaper%20dark%20theme%20quality%204k?width=800&height=600&nologo=true`
+                imageUrl: `https://image.pollinations.ai/prompt/${encodeURIComponent(topic)}%20minimalistic%20abstract%20digital%20learning%20art%20dark%20ui%20aesthetic%20high%20resolution?width=1200&height=600&nologo=true&seed=${Math.floor(Math.random() * 1000)}`
             };
 
             addCategory(newCategory);

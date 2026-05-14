@@ -155,7 +155,7 @@ export function FloatingVoiceButton({
                         size="sm"
                         onClick={(e) => {
                             e.stopPropagation();
-                            !isDragMode && setIsMinimized(false);
+                            if (!isDragMode) setIsMinimized(false);
                         }}
                         className="h-8 w-8 p-0"
                         title="Maximize"
@@ -167,7 +167,7 @@ export function FloatingVoiceButton({
                         size="sm"
                         onClick={(e) => {
                             e.stopPropagation();
-                            !isDragMode && setIsOpen(false);
+                            if (!isDragMode) setIsOpen(false);
                         }}
                         className="h-8 w-8 p-0"
                         title="Close"
@@ -211,7 +211,7 @@ export function FloatingVoiceButton({
                         size="sm"
                         onClick={(e) => {
                             e.stopPropagation();
-                            !isDragMode && setIsMinimized(true);
+                            if (!isDragMode) setIsMinimized(true);
                         }}
                         className="h-7 w-7 p-0"
                         title="Minimize"
@@ -223,7 +223,7 @@ export function FloatingVoiceButton({
                         size="sm"
                         onClick={(e) => {
                             e.stopPropagation();
-                            !isDragMode && setIsOpen(false);
+                            if (!isDragMode) setIsOpen(false);
                         }}
                         className="h-7 w-7 p-0"
                         title="Close"

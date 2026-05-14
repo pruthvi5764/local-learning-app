@@ -26,7 +26,10 @@ export default function QuickNotesPage() {
     };
 
     return (
-        <div className="min-h-screen bg-[#060b26] text-white md:p-6 pb-24 px-4 pt-6">
+        <div 
+            className="min-h-screen bg-[#060b26] text-white md:p-6 pb-24 px-4"
+            style={{ paddingTop: 'calc(1.5rem + var(--safe-area-inset-top))' }}
+        >
             <SEO title="Quick Capture" />
 
             <header className="mb-8">

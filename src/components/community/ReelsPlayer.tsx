@@ -15,12 +15,7 @@ export function ReelsPlayer() {
     const [isUploadOpen, setIsUploadOpen] = useState(false);
     const [searchQuery, setSearchQuery] = useState("");
     const [activeReelIndex, setActiveReelIndex] = useState<number | null>(null);
-    // const scrollContainerRef = useRef<HTMLDivElement>(null); // Moved to ImmersiveReelViewer
-
-    // Scroll to the selected reel when overlay opens
-    useEffect(() => {
-        // We handle scrolling inside the ImmersiveReelViewer now
-    }, [activeReelIndex]);
+    const createdObjectUrlsRef = useRef<string[]>([]);
 
     // Handle initial fetch
     useEffect(() => {
@@ -49,6 +44,7 @@ export function ReelsPlayer() {
 
         // Create a local blob URL for the video
         const videoUrl = URL.createObjectURL(videoFile);
+        createdObjectUrlsRef.current.push(videoUrl);
 
         addReel({
             title,
@@ -81,6 +77,13 @@ export function ReelsPlayer() {
             alert("Joined Group! You are now a member of this study group.");
         }
     };
+
+    useEffect(() => {
+        return () => {
+            createdObjectUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
+            createdObjectUrlsRef.current = [];
+        };
+    }, []);
 
     return (
         <div className="space-y-6 animate-in fade-in duration-500">
@@ -160,9 +163,9 @@ export function ReelsPlayer() {
                                             <SelectTrigger className="flex-1 bg-slate-950 border-slate-800 text-slate-200">
                                                 <SelectValue placeholder={linkType === 'project' ? 'Select Project' : 'Select Group'} />
                                             </SelectTrigger>
-                                            <SelectContent className="bg-slate-900 border-slate-800 text-slate-200">
+                                                <SelectContent className="bg-slate-900 border-slate-800 text-slate-200">
                                                 {linkType === 'project' ? (
-                                                    projects.map(p => <SelectItem key={p.id} value={p.id}>{p.title}</SelectItem>)
+                                                    projects.map(p => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)
                                                 ) : (
                                                     groups.map(g => <SelectItem key={g.id} value={g.id}>{g.name}</SelectItem>)
                                                 )}
@@ -244,7 +247,7 @@ export function ReelsPlayer() {
                                                         {linkedProject ? 'Linked Project' : 'Linked Group'}
                                                     </span>
                                                     <span className="text-xs text-white font-semibold truncate leading-tight">
-                                                        {linkedProject?.title || linkedGroup?.name}
+                                                        {linkedProject?.name || linkedGroup?.name}
                                                     </span>
                                                 </div>
                                             </div>

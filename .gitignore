@@ -33,3 +33,10 @@ lerna-debug.log*
 
 # Vercel
 .vercel
+
+# Android signing secrets
+android/keystore.properties
+android/*.jks
+android/*.keystore
+android/**/*.jks
+android/**/*.keystore

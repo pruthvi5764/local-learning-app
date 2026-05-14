@@ -106,7 +106,10 @@ export default function CommunityFeed({ defaultTab }: { defaultTab?: "feed" | "s
     };
 
     return (
-        <div className="min-h-screen bg-[#020617] pb-20 text-slate-200">
+        <div 
+            className="min-h-screen bg-[#0A0A0B] text-white px-4 md:px-8"
+            style={{ paddingTop: 'calc(1rem + var(--safe-area-inset-top))' }}
+        >
             <SEO title="Global Developer Corner" description="Join the developer community to find squads, join study groups, and share knowledge." />
             {/* Glassmorphic Hero Header */}
             <div className="relative py-12 px-4 mb-8 overflow-hidden">

@@ -1,7 +1,9 @@
 import { useEffect } from "react";
 import { onAuthStateChanged } from "firebase/auth";
-import { auth } from "@/lib/firebase";
+import { auth, isSignInWithEmailLink, signInWithEmailLink } from "@/lib/firebase";
 import { useAppStore } from "@/store/useAppStore";
+import { App } from "@capacitor/app";
+import { toast } from "sonner";
 
 export const AuthWrapper = ({ children }: { children: React.ReactNode }) => {
     const { setUser, loadFromCloud, syncToCloud } = useAppStore();
@@ -23,8 +25,50 @@ export const AuthWrapper = ({ children }: { children: React.ReactNode }) => {
 
         return () => unsubscribe();
     }, [setUser, loadFromCloud]);
+    
+    // 2. Listen for Deep Links (Firebase Email Link Auth)
+    useEffect(() => {
+        const handleDeepLink = async (data: { url: string }) => {
+            const { url } = data;
+            console.log("🔗 Deep Link captured:", url);
 
-    // 2. Auto-Sync on Store Changes (Debounced)
+            if (isSignInWithEmailLink(auth, url)) {
+                let email = window.localStorage.getItem('emailForSignIn');
+                
+                // If email is missing, we might need to prompt the user (fallback)
+                if (!email) {
+                    console.warn("📧 Email for sign-in not found in local storage.");
+                    // In a real app, you might show a modal to ask for the email again.
+                    return;
+                }
+
+                try {
+                    toast.loading("Completing sign-in...", { id: "email-link-auth" });
+                    await signInWithEmailLink(auth, email, url);
+                    window.localStorage.removeItem('emailForSignIn');
+                    toast.success("Successfully signed in!", { id: "email-link-auth" });
+                } catch (error: any) {
+                    console.error("❌ Email link sign-in error:", error);
+                    toast.error("Failed to sign in with email link.", { id: "email-link-auth" });
+                }
+            }
+        };
+
+        const listener = App.addListener('appUrlOpen', handleDeepLink);
+        
+        // Also check if the app was started via a deep link
+        App.getLaunchUrl().then((launchUrl) => {
+            if (launchUrl) {
+                handleDeepLink(launchUrl);
+            }
+        });
+
+        return () => {
+            listener.then(l => l.remove());
+        };
+    }, []);
+
+    // 3. Auto-Sync on Store Changes (Debounced)
     useEffect(() => {
         const unsubscribeBox = useAppStore.subscribe((state) => {
             // Check if user is logged in

@@ -14,9 +14,9 @@ import type {
     StudentInput,
     MasterCoachingPlan,
     DailyExecutionView,
-    ExecutionSignal,
-    ConceptMemory
+    PredefinedExamConfig
 } from '@/types/examTypes';
+import type { ForensicDrillMeta } from '@/lib/scraping-transformers';
 import { getPredefinedExam } from '@/lib/predefined-exams';
 import { performForensicAnalysis } from '@/lib/examForensics';
 import { deepFreeze } from '@/lib/deepFreeze';
@@ -39,6 +39,128 @@ function findConceptName(conceptId: string, exam: ExamTruth): string {
         }
     }
     return 'Unknown Concept';
+}
+
+function toDate(value: unknown): Date | undefined {
+    if (!value) return undefined;
+    if (value instanceof Date) return value;
+    const parsed = new Date(value as string | number);
+    return Number.isNaN(parsed.getTime()) ? undefined : parsed;
+}
+
+function rehydrateExam(exam: any): ExamTruth {
+    return {
+        ...exam,
+        examDate: toDate(exam.examDate) || new Date(),
+        createdAt: toDate(exam.createdAt) || new Date(),
+        lastModified: toDate(exam.lastModified) || new Date(),
+        importMetadata: exam.importMetadata ? {
+            ...exam.importMetadata,
+            importedAt: toDate(exam.importMetadata.importedAt)
+        } : undefined,
+        analysisReport: exam.analysisReport ? {
+            ...exam.analysisReport,
+            generatedAt: toDate(exam.analysisReport.generatedAt) || new Date(),
+            analysisState: {
+                ...exam.analysisReport.analysisState,
+                reviewedAt: toDate(exam.analysisReport.analysisState?.reviewedAt)
+            }
+        } : undefined,
+        coachingPlan: exam.coachingPlan ? {
+            ...exam.coachingPlan,
+            generatedAt: toDate(exam.coachingPlan.generatedAt) || new Date(),
+            examSummary: {
+                ...exam.coachingPlan.examSummary,
+                examDate: toDate(exam.coachingPlan.examSummary?.examDate) || new Date()
+            },
+            phases: (exam.coachingPlan.phases || []).map((phase: any) => ({
+                ...phase,
+                startDate: toDate(phase.startDate) || new Date(),
+                endDate: toDate(phase.endDate) || new Date()
+            })),
+            planState: {
+                ...exam.coachingPlan.planState,
+                confirmedAt: toDate(exam.coachingPlan.planState?.confirmedAt)
+            }
+        } : undefined,
+        executionState: exam.executionState ? {
+            ...exam.executionState,
+            pausedAt: toDate(exam.executionState.pausedAt),
+            signals: (exam.executionState.signals || []).map((signal: any) => ({
+                ...signal,
+                date: toDate(signal.date) || new Date()
+            }))
+        } : undefined,
+        memoryStore: exam.memoryStore ? {
+            ...exam.memoryStore,
+            lastScanAt: toDate(exam.memoryStore.lastScanAt),
+            concepts: (exam.memoryStore.concepts || []).map((concept: any) => ({
+                ...concept,
+                lastSeenAt: toDate(concept.lastSeenAt) || new Date()
+            }))
+        } : undefined,
+        finalModeState: exam.finalModeState ? {
+            ...exam.finalModeState,
+            activatedAt: toDate(exam.finalModeState.activatedAt),
+            mockTests: (exam.finalModeState.mockTests || []).map((mock: any) => ({
+                ...mock,
+                date: toDate(mock.date) || new Date()
+            })),
+            readinessSignals: exam.finalModeState.readinessSignals?.lastMockTest ? {
+                ...exam.finalModeState.readinessSignals,
+                lastMockTest: {
+                    ...exam.finalModeState.readinessSignals.lastMockTest,
+                    date: toDate(exam.finalModeState.readinessSignals.lastMockTest.date) || new Date()
+                }
+            } : exam.finalModeState.readinessSignals
+        } : undefined
+    };
+}
+
+function rehydrateReport(report: any): ExamAnalysisReport {
+    return {
+        ...report,
+        generatedAt: toDate(report.generatedAt) || new Date(),
+        analysisState: {
+            ...report.analysisState,
+            reviewedAt: toDate(report.analysisState?.reviewedAt)
+        }
+    };
+}
+
+function rehydratePlan(plan: any): MasterCoachingPlan {
+    return {
+        ...plan,
+        generatedAt: toDate(plan.generatedAt) || new Date(),
+        examSummary: {
+            ...plan.examSummary,
+            examDate: toDate(plan.examSummary?.examDate) || new Date()
+        },
+        phases: (plan.phases || []).map((phase: any) => ({
+            ...phase,
+            startDate: toDate(phase.startDate) || new Date(),
+            endDate: toDate(phase.endDate) || new Date()
+        })),
+        planState: {
+            ...plan.planState,
+            confirmedAt: toDate(plan.planState?.confirmedAt)
+        }
+    };
+}
+
+export function rehydrateExamCornerPersistedState(persisted: any) {
+    if (!persisted) return persisted;
+    return {
+        ...persisted,
+        exams: (persisted.exams || []).map(rehydrateExam),
+        pendingReports: Object.fromEntries(
+            Object.entries(persisted.pendingReports || {}).map(([id, report]) => [id, rehydrateReport(report)])
+        ),
+        pendingPlans: Object.fromEntries(
+            Object.entries(persisted.pendingPlans || {}).map(([id, plan]) => [id, rehydratePlan(plan)])
+        ),
+        bookmarkedExams: persisted.bookmarkedExams || []
+    };
 }
 
 export const useExamStore = create<ExamState>()(
@@ -169,8 +291,21 @@ export const useExamStore = create<ExamState>()(
                 set((state) => ({
                     exams: state.exams.map((exam) =>
                         exam.id === examId
-                            ? { ...exam, analysis: undefined, lastModified: new Date() }
+                            ? {
+                                ...exam,
+                                analysis: undefined,
+                                analysisReport: undefined,
+                                coachingPlan: undefined,
+                                memoryStore: undefined,
+                                lastModified: new Date()
+                            }
                             : exam
+                    ),
+                    pendingReports: Object.fromEntries(
+                        Object.entries(state.pendingReports).filter(([id]) => id !== examId)
+                    ),
+                    pendingPlans: Object.fromEntries(
+                        Object.entries(state.pendingPlans).filter(([id]) => id !== examId)
                     )
                 }));
             },
@@ -271,8 +406,8 @@ export const useExamStore = create<ExamState>()(
                 return examId;
             },
 
-            // Create exam from predefined config (for web scraping and predefined exams)
-            createPredefinedExam: (config: any): string => {
+            // Create exam from imported config (for URL scraping and trusted external sources)
+            createImportedExam: (config: PredefinedExamConfig, drillMeta?: ForensicDrillMeta): string => {
                 const examId = config.id || `exam-${Date.now()}`;
 
                 // Check if already exists
@@ -283,29 +418,31 @@ export const useExamStore = create<ExamState>()(
                     return examId;
                 }
 
+                const subjects = config.subjects || [];
+
                 // Convert config to ExamTruth
                 const examTruth: ExamTruth = {
                     id: examId,
-                    type: config.type || 'custom',
+                    type: 'custom',
                     name: config.name,
                     examDate: config.examDate || new Date(config.year, 0, 1),
                     createdAt: config.createdAt || new Date(),
                     syllabus: {
-                        subjects: config.subjects || [],
-                        totalTopics: config.subjects?.reduce((sum: number, s: any) => sum + (s.topics?.length || 0), 0) || 0,
-                        totalSubtopics: 0
+                        subjects,
+                        totalTopics: subjects.reduce((sum, s) => sum + (s.topics?.length || 0), 0),
+                        totalSubtopics: subjects.reduce(
+                            (sum, s) => sum + s.topics.reduce((topicSum, t) => topicSum + (t.subtopics?.length || 0), 0),
+                            0
+                        )
                     },
-                    markingScheme: config.markingScheme || {
-                        totalMarks: 100,
-                        sections: [],
-                        negativeMarking: { enabled: false, deduction: 0 },
-                        timeLimit: 180
-                    },
+                    markingScheme: config.markingScheme,
+                    syllabusText: drillMeta?.syllabusText,
                     modelPapers: [],
                     isConfirmed: true,
                     lastModified: new Date(),
-                    source: config.source || 'web-import',
-                    permissions: config.permissions || {
+                    source: 'web-import',
+                    permissions: {
+                        ...config.permissions,
                         canEdit: true,
                         canDelete: true,
                         canAnalyze: true
@@ -318,7 +455,16 @@ export const useExamStore = create<ExamState>()(
                         totalQuestionsShown: 100,
                         questionsToAttempt: 100,
                         isOptional: false
-                    }
+                    },
+                    importMetadata: drillMeta ? {
+                        syllabusUrl: drillMeta.syllabusUrl,
+                        sourceUrls: drillMeta.syllabusUrl ? [drillMeta.syllabusUrl] : [],
+                        importantDates: drillMeta.importantDates,
+                        analysisReadiness: drillMeta.analysisReadiness,
+                        failedDownloads: drillMeta.failedDownloads,
+                        downloadedFileNames: drillMeta.downloadedFiles.map(file => file.name),
+                        importedAt: new Date()
+                    } : undefined
                 };
 
                 set((state) => ({
@@ -434,6 +580,16 @@ export const useExamStore = create<ExamState>()(
                 return 4;
             },
 
+            getWorkflowStatus: (examId: string) => {
+                const exam = get().getExam(examId);
+                if (!exam) return 'blocked';
+                if (!exam.isConfirmed) return 'setup';
+                if (!exam.analysisReport) return 'analysis';
+                if (!exam.coachingPlan || exam.coachingPlan.planState.userDecision !== 'accepted') return 'plan';
+                if (validateExecutionGate(exam).allowed) return 'daily';
+                return 'blocked';
+            },
+
             // ================================================================
             // STEP 2A: FORENSIC ANALYSIS ACTIONS (Store → UI → AI order)
             // ================================================================
@@ -488,8 +644,7 @@ export const useExamStore = create<ExamState>()(
                 // Sync syllabus from analysis extraction
                 const syncedExam = syncSyllabusFromAnalysis({
                     ...exam,
-                    analysisReport: frozenReport,
-                    analysis: frozenReport as any
+                    analysisReport: frozenReport
                 });
 
                 // Initialize memory store from the new syllabus
@@ -502,10 +657,9 @@ export const useExamStore = create<ExamState>()(
                             ? { ...syncedExam, memoryStore }
                             : e
                     ),
-                    pendingReports: {
-                        ...state.pendingReports,
-                        [examId]: frozenReport
-                    }
+                    pendingReports: Object.fromEntries(
+                        Object.entries(state.pendingReports).filter(([id]) => id !== examId)
+                    )
                 }));
 
                 console.log('Analysis confirmed and frozen:', examId);
@@ -840,9 +994,9 @@ export const useExamStore = create<ExamState>()(
             toggleBookmark: (examId: string) => {
                 const state = get();
                 if (state.bookmarkedExams?.includes(examId)) {
-                    state.unbookmarkExam?.(examId);
+                    state.unbookmarkExam(examId);
                 } else {
-                    state.bookmarkExam?.(examId);
+                    state.bookmarkExam(examId);
                 }
             },
 
@@ -864,7 +1018,12 @@ export const useExamStore = create<ExamState>()(
         }),
         {
             name: 'exam-corner-storage',
-            version: 1,
+            version: 2,
+            migrate: (persistedState) => rehydrateExamCornerPersistedState(persistedState),
+            merge: (persistedState, currentState) => ({
+                ...currentState,
+                ...rehydrateExamCornerPersistedState(persistedState)
+            }),
             partialize: (state) => ({
                 exams: state.exams,
                 activeExamId: state.activeExamId,

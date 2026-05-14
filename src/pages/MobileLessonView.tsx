@@ -283,7 +283,13 @@ export default function MobileLessonView() {
 
             <SEO title={`${currentSubTopic?.title}`} />
 
-            <div className="h-16 px-4 border-b border-white/5 bg-[#020617]/80 backdrop-blur-xl flex items-center justify-between z-40 shrink-0 relative">
+            <div 
+                className="px-4 border-b border-white/5 bg-[#020617]/80 backdrop-blur-xl flex items-center justify-between z-40 shrink-0 relative"
+                style={{ 
+                    height: 'calc(64px + var(--safe-area-inset-top))',
+                    paddingTop: 'var(--safe-area-inset-top)' 
+                }}
+            >
                 <Button variant="ghost" size="icon" onClick={() => navigate(-1)} className="text-slate-400 hover:text-white">
                     <ArrowLeft className="w-5 h-5" />
                 </Button>
@@ -686,7 +692,10 @@ export default function MobileLessonView() {
                 lessonContext={currentSubTopic?.title || ""}
             />
 
-            <div className="fixed bottom-8 left-1/2 -translate-x-1/2 w-[85%] max-w-sm h-16 rounded-[2rem] bg-slate-900/80 backdrop-blur-2xl border border-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.5)] flex items-center justify-between p-1.5 z-40">
+            <div 
+                className="fixed left-1/2 -translate-x-1/2 w-[85%] max-w-sm h-16 rounded-[2rem] bg-slate-900/80 backdrop-blur-2xl border border-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.5)] flex items-center justify-between p-1.5 z-40"
+                style={{ bottom: 'calc(2rem + var(--safe-area-inset-bottom))' }}
+            >
                 {[
                     { id: 'read', icon: BookOpen, label: 'ReadContent', activeColor: 'text-blue-400' },
                     { id: 'watch', icon: Play, label: 'VideoWatch', activeColor: 'text-red-400' }
@@ -728,7 +737,8 @@ export default function MobileLessonView() {
                         exit={{ scale: 0, opacity: 0 }}
                         whileTap={{ scale: 0.9 }}
                         onClick={() => setShowAiTutor(true)}
-                        className="fixed bottom-24 right-5 h-14 w-14 rounded-full bg-gradient-to-r from-indigo-600 to-purple-600 shadow-[0_0_20px_rgba(79,70,229,0.5)] border border-white/20 flex items-center justify-center z-40"
+                        className="fixed right-5 h-14 w-14 rounded-full bg-gradient-to-r from-indigo-600 to-purple-600 shadow-[0_0_20px_rgba(79,70,229,0.5)] border border-white/20 flex items-center justify-center z-40"
+                        style={{ bottom: 'calc(6rem + var(--safe-area-inset-bottom))' }}
                     >
                         <Sparkles className="h-6 w-6 text-white animate-pulse" />
                     </motion.button>
@@ -762,7 +772,13 @@ export default function MobileLessonView() {
                                     <X className="h-5 w-5" />
                                 </Button>
                             </div>
-                            <div className="flex-1 overflow-hidden">
+                            <div 
+                                className="h-[100dvh] w-full flex flex-col overflow-hidden"
+                                style={{ 
+                                    paddingTop: 'var(--safe-area-inset-top)',
+                                    paddingBottom: 'var(--safe-area-inset-bottom)'
+                                }}
+                            >
                                 <LessonVoiceAssistant
                                     lessonTitle={currentTopic.title}
                                     lessonContent={typeof content === 'string' ? stripMarkdown(content) : content?.sections?.map((s: any) => `${s.title}: ${s.content}`).join('\n\n') || "Loading..."}

@@ -1,6 +1,8 @@
 // Exam Corner - Type Definitions
 // Complete type system for custom exam coaching
 
+import type { ForensicDrillMeta } from '@/lib/scraping-transformers';
+
 // ============================================================================
 // STEP 1: PREDEFINED EXAM INFRASTRUCTURE
 // ============================================================================
@@ -200,6 +202,24 @@ export interface AnalysisConfidence {
     };
 }
 
+export interface AdvancedSubjectAnalysis {
+    subjectName: string;
+    highWeightageTopics: Array<{ topic: string; frequency: string; reasoning: string; weightageScore: number }>;
+    repeatedPatterns: Array<{ patternDescription: string; examplesFound: string }>;
+    difficultyTrend: string;
+}
+
+export interface AdvancedExamInsights {
+    subjects: AdvancedSubjectAnalysis[];
+    predictiveTrends: Array<{ trend: string; explanation: string; relatedTopics: string[] }>;
+    examStrategy: {
+        timeManagement: string;
+        negativeMarkingTactics: string;
+        focusAreas: string[];
+    };
+    overallSummary: string;
+}
+
 /**
  * Forensic analysis report (immutable, awaiting confirmation)
  */
@@ -239,6 +259,9 @@ export interface ExamAnalysisReport {
     readonly: true;
 
     // FIX 2: parsedQuestions is INTERNAL ONLY - NOT in this report
+    
+    // AI Advanced Insights Phase
+    advancedInsights?: AdvancedExamInsights;
 }
 
 // ============================================================================
@@ -327,6 +350,16 @@ export interface CustomExamInput {
     additionalInfo?: string;
 }
 
+export interface ExamImportMetadata {
+    syllabusUrl?: string;
+    sourceUrls?: string[];
+    importantDates?: ForensicDrillMeta['importantDates'];
+    analysisReadiness?: ForensicDrillMeta['analysisReadiness'];
+    failedDownloads?: string[];
+    downloadedFileNames?: string[];
+    importedAt?: Date;
+}
+
 export interface ExamTruth {
     id: string;
     type: 'custom' | 'predefined';
@@ -353,7 +386,8 @@ export interface ExamTruth {
     // Metadata
     isConfirmed: boolean;
     lastModified: Date;
-    source: 'user-input' | 'ai-extracted' | 'hybrid' | 'predefined';
+    source: 'user-input' | 'ai-extracted' | 'hybrid' | 'predefined' | 'web-import' | 'community';
+    importMetadata?: ExamImportMetadata;
 
     // AI analysis (populated in Stage 2)
     analysis?: ExamAnalysis;
@@ -458,38 +492,6 @@ export interface ExamValidationResult {
     completeness: number; // 0-100
 }
 
-// Exam store state
-export interface ExamState {
-    exams: ExamTruth[];
-    activeExamId: string | null;
-
-    // Actions
-    createCustomExam: (input: CustomExamInput) => Promise<string>; // Returns exam ID
-    updateExamTruth: (examId: string, updates: Partial<ExamTruth>) => void;
-    confirmExamTruth: (examId: string) => void;
-    deleteExam: (examId: string) => void;
-    setActiveExam: (examId: string) => void;
-
-    // STEP 1: Predefined exam actions
-    loadPredefinedExam: (examId: string) => string; // Returns exam ID
-
-    // Getters
-    getExam: (examId: string) => ExamTruth | undefined;
-    getActiveExam: () => ExamTruth | undefined;
-    validateExam: (examId: string) => ExamValidationResult;
-
-    // STEP 1: Permission check getters
-    canModifyExam: (examId: string) => boolean;
-    isPredefinedExam: (examId: string) => boolean;
-
-    // STEP 2A: Forensic analysis state and actions
-    pendingReports: Record<string, ExamAnalysisReport>;
-    generateAnalysisReport: (examId: string, syllabusText?: string, modelPaperFiles?: File[]) => Promise<ExamAnalysisReport>;
-    confirmAnalysisReport: (examId: string) => void;
-    rejectAnalysisReport: (examId: string) => void;
-    getPendingReport: (examId: string) => ExamAnalysisReport | undefined;
-}
-
 // ============================================================================
 // STEP 3: MASTER COACHING PLAN TYPES
 // ============================================================================
@@ -517,14 +519,21 @@ export interface StudentInput {
 export interface PreparationPhase {
     phaseNumber: 1 | 2 | 3 | 4 | 5;
     phaseName: 'Foundation' | 'Depth & Application' | 'Focus Rebalancing' | 'Practice & Accuracy' | 'Revision & Strategy';
-    intent: string; // What this phase is for
-    notFor: string; // What it is NOT for
-    focusDescription: string; // Broad, non-specific (FIX 3: NO evidence counts)
-    constraints: string[]; // What not to worry about
-    successCriteria: string[]; // Psychological markers only
+    intent: string;
+    notFor: string;
+    focusDescription: string;
+    constraints: string[];
+    successCriteria: string[];
     durationWeeks: number;
     startDate: Date;
     endDate: Date;
+    // Forensic topic allocation (Phase 3-v2 feature)
+    allocatedTopics?: {
+        topicName: string;
+        subjectName: string;
+        evidenceScore: number;
+        allocationReason: string;
+    }[];
 }
 
 /**
@@ -580,52 +589,6 @@ export interface MasterCoachingPlan {
     };
 
     readonly: boolean;
-}
-
-// Exam store state
-export interface ExamState {
-    exams: ExamTruth[];
-    activeExamId: string | null;
-
-    // Actions
-    createCustomExam: (input: CustomExamInput) => Promise<string>; // Returns exam ID
-    updateExamTruth: (examId: string, updates: Partial<ExamTruth>) => void;
-    confirmExamTruth: (examId: string) => void;
-    deleteExam: (examId: string) => void;
-    setActiveExam: (examId: string) => void;
-
-    // STEP 1: Predefined exam actions
-    loadPredefinedExam: (examId: string) => string; // Returns exam ID
-    createPredefinedExam: (config: any) => string;  // Returns exam ID
-
-    // Getters
-    getExam: (examId: string) => ExamTruth | undefined;
-    getActiveExam: () => ExamTruth | undefined;
-    validateExam: (examId: string) => ExamValidationResult;
-
-    // STEP 1: Permission check getters
-    canModifyExam: (examId: string) => boolean;
-    isPredefinedExam: (examId: string) => boolean;
-
-    // STEP 2A: Forensic analysis state and actions
-    pendingReports: Record<string, ExamAnalysisReport>;
-    generateAnalysisReport: (examId: string, syllabusText?: string, modelPaperFiles?: File[]) => Promise<ExamAnalysisReport>;
-    confirmAnalysisReport: (examId: string) => void;
-    rejectAnalysisReport: (examId: string) => void;
-    getPendingReport: (examId: string) => ExamAnalysisReport | undefined;
-
-    // STEP 3: Master Coaching Plan state and actions
-    pendingPlans: Record<string, MasterCoachingPlan>;
-    generateCoachingPlan: (examId: string, studentInput: StudentInput) => Promise<MasterCoachingPlan>;
-    confirmCoachingPlan: (examId: string, confirmationReason: string) => void; // FIX 5
-    adjustCoachingPlan: (examId: string, newInput: StudentInput) => Promise<MasterCoachingPlan>;
-    cancelCoachingPlan: (examId: string) => void;
-    getPendingPlan: (examId: string) => MasterCoachingPlan | undefined;
-
-    // STEP 4: Daily Execution Engine
-    generateDailyTasks: (examId: string) => DailyExecutionView | null;
-    recordTaskCompletion: (examId: string, taskId: string, timeSpent: number) => void;
-    recordFatigueSignal: (examId: string, level: 'low' | 'medium' | 'high') => void;
 }
 
 // ============================================================================
@@ -686,6 +649,10 @@ export interface DailyTask {
     estimatedMinutes: number;
     isOptional: boolean; // For challenge tasks in "excelling" state
     isCompleted?: boolean;
+
+    // Forensic metadata (v2 upgrade)
+    forensicReason?: string; // e.g., "High-evidence topic", "Structural gap"
+    evidenceScore?: number;  // From appearances in model papers
 }
 
 /**
@@ -765,7 +732,7 @@ export interface ExamState {
     pendingPlans: Record<string, MasterCoachingPlan>;
 
     // Community Exams: Bookmarked exam IDs
-    bookmarkedExams?: string[];
+    bookmarkedExams: string[];
 
     // Actions
     createCustomExam: (input: CustomExamInput) => Promise<string>; // Returns exam ID
@@ -776,12 +743,14 @@ export interface ExamState {
 
     // STEP 1: Predefined exam actions
     loadPredefinedExam: (examId: string) => string; // Returns exam ID
+    createImportedExam: (config: PredefinedExamConfig, meta?: ForensicDrillMeta) => string;
 
     // Getters
     getExam: (examId: string) => ExamTruth | undefined;
     getActiveExam: () => ExamTruth | undefined;
     validateExam: (examId: string) => ExamValidationResult;
     getExamProgress: (examId: string) => number;
+    getWorkflowStatus: (examId: string) => ExamWorkflowStatus;
 
     // STEP 1: Permission check getters
     canModifyExam: (examId: string) => boolean;
@@ -810,12 +779,14 @@ export interface ExamState {
     getResurfacingCandidates: (examId: string) => string[]; // Returns concept IDs (internal only)
 
     // Community Exams: Bookmark management
-    bookmarkExam?: (examId: string) => void;
-    unbookmarkExam?: (examId: string) => void;
-    toggleBookmark?: (examId: string) => void;
-    isBookmarked?: (examId: string) => boolean;
+    bookmarkExam: (examId: string) => void;
+    unbookmarkExam: (examId: string) => void;
+    toggleBookmark: (examId: string) => void;
+    isBookmarked: (examId: string) => boolean;
     resetAnalysis: (examId: string) => void;
 }
+
+export type ExamWorkflowStatus = 'setup' | 'analysis' | 'plan' | 'daily' | 'blocked';
 
 // ============================================================================
 // STEP 5: RETENTION & REVISION LOOP TYPES

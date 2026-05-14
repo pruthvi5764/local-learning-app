@@ -62,7 +62,10 @@ export default function StudySessionPage() {
     return (
         <div className="min-h-screen bg-[#020617] text-slate-100 font-sans flex flex-col">
             {/* Header */}
-            <header className="px-6 py-4 flex items-center justify-between border-b border-white/10 bg-black/50 backdrop-blur-md sticky top-0 z-50">
+            <header 
+                className="px-6 py-4 flex items-center justify-between border-b border-white/10 bg-black/50 backdrop-blur-md sticky top-0 z-50"
+                style={{ paddingTop: 'calc(1rem + var(--safe-area-inset-top))' }}
+            >
                 <Button variant="ghost" size="icon" onClick={() => navigate(-1)} className="rounded-full hover:bg-white/10 text-white">
                     <ArrowLeft className="h-5 w-5" />
                 </Button>

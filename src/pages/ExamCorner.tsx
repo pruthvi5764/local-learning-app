@@ -13,14 +13,19 @@ import { CoachingPlanViewer } from '@/components/ExamCorner/CoachingPlanViewer';
 import { CommunityExamBrowser } from '@/components/ExamCorner/CommunityExamBrowser';
 import { CommunityExamDetail } from '@/components/ExamCorner/CommunityExamDetail';
 import { URLExamImporter } from '@/components/ExamCorner/URLExamImporter';
+import { SmartExamHunterDialog } from '@/components/ExamCorner/SmartExamHunterDialog';
+import { type ForensicDrillMeta } from '@/lib/scraping-transformers';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Plus, Calendar, BookOpen, Target, Trash2, Play, Lock, FileSearch, Map, Users, Bookmark } from 'lucide-react';
+import { Plus, Calendar, BookOpen, Target, Trash2, Play, FileSearch, Map, Users, Bookmark, Search, Link2 } from 'lucide-react';
 import { format } from 'date-fns';
-import type { StudentInput, ExamTruth } from '@/types/examTypes';
+import type { StudentInput, ExamWorkflowStatus, PredefinedExamConfig } from '@/types/examTypes';
 import type { CommunityExam } from '@/types/community-exams';
 import { SEO } from '@/components/SEO';
+import { toast } from 'sonner';
 
 export default function ExamCorner() {
     const {
@@ -28,14 +33,12 @@ export default function ExamCorner() {
         createCustomExam,
         deleteExam,
         setActiveExam,
-        canModifyExam,
         generateAnalysisReport,
         confirmAnalysisReport,
         rejectAnalysisReport,
         getPendingReport,
         generateCoachingPlan,
         confirmCoachingPlan,
-        adjustCoachingPlan,
         cancelCoachingPlan,
         getPendingPlan,
         bookmarkedExams,
@@ -43,8 +46,8 @@ export default function ExamCorner() {
         isBookmarked,
         resetAnalysis,
         getExam,
-        getExamProgress,
-        createPredefinedExam
+        getWorkflowStatus,
+        createImportedExam
     } = useExamStore();
     const navigate = useNavigate();
 
@@ -62,14 +65,112 @@ export default function ExamCorner() {
     const [selectedExamForPlan, setSelectedExamForPlan] = useState<string | null>(null);
 
     // Community Exam state
-    const [showCommunityBrowser, setShowCommunityBrowser] = useState(false);
     const [showCommunityExamDetail, setShowCommunityExamDetail] = useState(false);
     const [selectedCommunityExam, setSelectedCommunityExam] = useState<CommunityExam | null>(null);
-
-    // URL Importer state
+    const [communityBookmarkedExams, setCommunityBookmarkedExams] = useState<string[]>(() => {
+        try {
+            return JSON.parse(localStorage.getItem('exam-corner-community-bookmarks') || '[]');
+        } catch {
+            return [];
+        }
+    });
 
     // URL Importer state
     const [showURLImporter, setShowURLImporter] = useState(false);
+    const [urlImporterInitialUrls, setUrlImporterInitialUrls] = useState<string[] | undefined>(undefined);
+    
+    // Smart Exam Hunter state
+    const [showSmartHunter, setShowSmartHunter] = useState(false);
+
+    const [preloadedAnalysisData, setPreloadedAnalysisData] = useState<{
+        syllabusText?: string;
+        modelPapers?: File[];
+        source?: string;
+    } | undefined>(undefined);
+
+    const [confirmDialog, setConfirmDialog] = useState<{
+        title: string;
+        description: string;
+        confirmLabel: string;
+        tone?: 'default' | 'danger';
+        onConfirm: () => void | Promise<void>;
+    } | null>(null);
+
+    const requestConfirm = (dialog: NonNullable<typeof confirmDialog>) => {
+        setConfirmDialog(dialog);
+    };
+
+    const runConfirmedAction = async () => {
+        const action = confirmDialog?.onConfirm;
+        setConfirmDialog(null);
+        await action?.();
+    };
+
+    const getStatusLabel = (status: ExamWorkflowStatus) => {
+        switch (status) {
+            case 'setup': return 'Setup required';
+            case 'analysis': return 'Analysis required';
+            case 'plan': return 'Plan required';
+            case 'daily': return 'Daily prep ready';
+            case 'blocked': return 'Needs attention';
+        }
+    };
+
+    const getStatusActionLabel = (status: ExamWorkflowStatus) => {
+        switch (status) {
+            case 'setup': return 'Review exam setup';
+            case 'analysis': return 'Generate analysis';
+            case 'plan': return 'Create study plan';
+            case 'daily': return 'Open daily prep';
+            case 'blocked': return 'Review status';
+        }
+    };
+
+    const getStatusProgress = (status: ExamWorkflowStatus) => {
+        switch (status) {
+            case 'setup': return 20;
+            case 'analysis': return 40;
+            case 'plan': return 65;
+            case 'daily': return 100;
+            case 'blocked': return 15;
+        }
+    };
+
+    const getStatusBadgeClass = (status: ExamWorkflowStatus) => {
+        switch (status) {
+            case 'setup': return 'bg-slate-500/10 text-slate-300 border-slate-500/30';
+            case 'analysis': return 'bg-purple-500/10 text-purple-300 border-purple-500/30';
+            case 'plan': return 'bg-green-500/10 text-green-300 border-green-500/30';
+            case 'daily': return 'bg-blue-500/10 text-blue-300 border-blue-500/30';
+            case 'blocked': return 'bg-red-500/10 text-red-300 border-red-500/30';
+        }
+    };
+
+    const getStatusIcon = (status: ExamWorkflowStatus) => {
+        switch (status) {
+            case 'setup': return <Play className="h-4 w-4 mr-2" />;
+            case 'analysis': return <FileSearch className="h-4 w-4 mr-2" />;
+            case 'plan': return <Map className="h-4 w-4 mr-2" />;
+            case 'daily': return <Target className="h-4 w-4 mr-2" />;
+            case 'blocked': return <FileSearch className="h-4 w-4 mr-2" />;
+        }
+    };
+
+    const openExamByStatus = (examId: string) => {
+        const status = getWorkflowStatus(examId);
+        if (status === 'setup') {
+            handleStartExam(examId);
+        } else if (status === 'analysis') {
+            handleStartAnalysis(examId);
+        } else if (status === 'plan') {
+            handleStartPlanning(examId);
+        } else if (status === 'daily') {
+            setActiveExam(examId);
+            navigate(`/exam/${examId}/dashboard`);
+        } else {
+            toast.error('This exam needs setup, analysis, or plan repair before daily prep can open.');
+        }
+    };
 
     // Handle exam start
     const handleStartExam = (examId: string) => {
@@ -86,24 +187,42 @@ export default function ExamCorner() {
 
         // Check if exam can be deleted
         if (exam?.permissions?.canDelete === false) {
-            alert('This exam cannot be deleted');
+            toast.error('This exam cannot be deleted');
             return;
         }
 
-        if (confirm('Are you sure you want to delete this exam?')) {
-            deleteExam(examId);
-        }
+        requestConfirm({
+            title: 'Delete exam?',
+            description: `This will remove "${exam?.name || 'this exam'}" and its local prep data.`,
+            confirmLabel: 'Delete',
+            tone: 'danger',
+            onConfirm: () => {
+                deleteExam(examId);
+                toast.success('Exam deleted');
+            }
+        });
     };
 
     // Handle reset analysis (for predefined exams)
     const handleResetAnalysis = (examId: string) => {
-        if (confirm('Reset analysis? You will need to provide exam data again.')) {
-            resetAnalysis(examId);
-        }
+        requestConfirm({
+            title: 'Reset analysis?',
+            description: 'This clears the confirmed analysis and plan for this exam so you can provide fresh data.',
+            confirmLabel: 'Reset',
+            tone: 'danger',
+            onConfirm: () => {
+                resetAnalysis(examId);
+                toast.success('Analysis reset');
+            }
+        });
     };
 
     // STEP 2B: Handle analysis flow
     const handleStartAnalysis = (examId: string) => {
+        // Always clear URL-import preloaded data on a generic analysis open.
+        // Without this, stale forensic material from a previous URL import bleeds
+        // into every subsequent AnalysisInputDialog open.
+        setPreloadedAnalysisData(undefined);
         setSelectedExamForAnalysis(examId);
         setShowAnalysisInputDialog(true);
     };
@@ -117,7 +236,7 @@ export default function ExamCorner() {
             setShowAnalysisReportDialog(true);
         } catch (error) {
             console.error('Analysis failed:', error);
-            alert('Analysis generation failed. Please try again.');
+            toast.error('Analysis generation failed. Please try again.');
         }
     };
 
@@ -129,9 +248,8 @@ export default function ExamCorner() {
         setSelectedExamForAnalysis(null);
 
         // Auto-transition: Prompt for next step (Planning)
-        if (confirm('Analysis confirmed! Do you want to create a personalized study plan now?')) {
-            handleStartPlanning(examId);
-        }
+        toast.success('Analysis confirmed');
+        handleStartPlanning(examId);
     };
 
     const handleAnalysisReject = () => {
@@ -163,10 +281,9 @@ export default function ExamCorner() {
         setSelectedExamForPlan(null);
 
         // Auto-transition: Go to Dashboard
-        if (confirm('Study plan activated! Take me to my daily dashboard now?')) {
-            setActiveExam(examId);
-            navigate(`/exam/${examId}/dashboard`);
-        }
+        toast.success('Study plan activated');
+        setActiveExam(examId);
+        navigate(`/exam/${examId}/dashboard`);
     };
 
     const handlePlanAdjust = () => {
@@ -197,46 +314,75 @@ export default function ExamCorner() {
         setShowCommunityExamDetail(true);
     };
 
+    const toggleCommunityBookmark = (examId: string) => {
+        setCommunityBookmarkedExams((current) => {
+            const next = current.includes(examId)
+                ? current.filter((id) => id !== examId)
+                : [...current, examId];
+            localStorage.setItem('exam-corner-community-bookmarks', JSON.stringify(next));
+            return next;
+        });
+    };
+
     // Community exam handlers
     // Community exam handlers
     const handleCommunityExamImport = async (examData: CommunityExam) => {
-        if (confirm(`Do you want to plan for "${examData.title}"? This will add it to your exams.`)) {
-            try {
-                // Create exam from community template
-                const newExamId = await createCustomExam({
-                    name: examData.title,
-                    examDate: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000), // Default 3 months
-                    description: examData.description || 'Imported from Community',
-                    subjects: examData.tags || ['General'], // Use tags as subjects for now
-                    topics: [], // Empty topics for now
-                    markingScheme: {
-                        totalMarks: 300, // Default
-                        timeLimit: examData.estimatedDuration || 180,
-                        sections: []
-                    }
-                });
+        requestConfirm({
+            title: 'Add community demo exam?',
+            description: `This will add "${examData.title}" as a local exam. Community sharing remains demo-only for now.`,
+            confirmLabel: 'Add exam',
+            onConfirm: async () => {
+                try {
+                    const newExamId = await createCustomExam({
+                        name: examData.title,
+                        examDate: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000),
+                        description: examData.description || 'Imported from Community demo data',
+                        subjects: examData.tags || ['General'],
+                        topics: [],
+                        markingScheme: {
+                            totalMarks: 300,
+                            timeLimit: examData.estimatedDuration || 180,
+                            sections: []
+                        }
+                    });
 
-                // Auto-transition: Go to setup
-                setActiveExam(newExamId);
-                navigate(`/exam/${newExamId}/confirmation`);
-            } catch (error) {
-                console.error('Failed to import community exam:', error);
-                alert('Failed to import exam. Please try again.');
+                    setActiveExam(newExamId);
+                    toast.success('Community demo exam added locally');
+                    navigate(`/exam/${newExamId}/confirmation`);
+                } catch (error) {
+                    console.error('Failed to import community exam:', error);
+                    toast.error('Failed to import exam. Please try again.');
+                }
             }
-        }
+        });
     };
 
-    // URL Import handler
-    // URL Import handler
-    // URL Import handler
-    const handleURLImport = (examData: any) => {
+    // URL Import handler receives ForensicDrillMeta alongside the exam config
+    const handleURLImport = (examData: PredefinedExamConfig, drillMeta?: ForensicDrillMeta) => {
         try {
-            // Use createPredefinedExam which handles the full config object
-            const newExamId = createPredefinedExam(examData);
-            navigate(`/exam/${newExamId}/confirmation`);
+            const newExamId = createImportedExam(examData, drillMeta);
+
+            // If we have forensic data, pre-load the analysis dialog
+            if (drillMeta && drillMeta.analysisReadiness !== 'manual-needed') {
+                setSelectedExamForAnalysis(newExamId);
+                setPreloadedAnalysisData({
+                    syllabusText: drillMeta.syllabusText,
+                    modelPapers: drillMeta.downloadedFiles,
+                    source: 'url-import'
+                });
+                // Open dialog after a brief settle delay
+                setTimeout(() => {
+                    setShowAnalysisInputDialog(true);
+                    // Auto-clear preloaded state once injected so later opens are blank
+                    setTimeout(() => setPreloadedAnalysisData(undefined), 1500);
+                }, 300);
+            } else {
+                // Partial or no data goes to the confirmation page
+                navigate(`/exam/${newExamId}/confirmation`);
+            }
         } catch (error) {
             console.error('Import failed:', error);
-            alert('Failed to import exam. Please try again.');
+            toast.error('Failed to import exam. Please try again.');
         }
     };
 
@@ -249,7 +395,10 @@ export default function ExamCorner() {
     return (
         <div className="min-h-screen bg-transparent md:bg-gradient-to-br md:from-slate-950 md:via-slate-900 md:to-slate-950 p-0 md:p-8">
             <SEO title="Exam Corner" description="Create custom exams, analyze past papers, and generate AI coaching plans." />
-            <div className="max-w-7xl mx-auto space-y-6 pt-6 px-4">
+            <div 
+                className="max-w-7xl mx-auto space-y-6 px-4"
+                style={{ paddingTop: 'calc(1.5rem + var(--safe-area-inset-top))' }}
+            >
                 {/* Header */}
                 <div className="flex items-center justify-between">
                     <div>
@@ -300,11 +449,23 @@ export default function ExamCorner() {
                                 Predefined Exams
                             </Button>
                             <Button
-                                onClick={() => setShowURLImporter(true)}
+                                onClick={() => setShowSmartHunter(true)}
                                 variant="outline"
+                                className="border-blue-500/50 hover:bg-blue-500/10 text-blue-400"
                             >
-                                <FileSearch className="h-4 w-4 mr-2" />
-                                Import from URL
+                                <Search className="h-4 w-4 mr-2" />
+                                Smart AI Exam Search
+                            </Button>
+                            <Button
+                                onClick={() => {
+                                    setUrlImporterInitialUrls([]);
+                                    setShowURLImporter(true);
+                                }}
+                                variant="outline"
+                                className="text-slate-400"
+                            >
+                                <Link2 className="h-4 w-4 mr-2" />
+                                Direct URL Import
                             </Button>
                         </div>
 
@@ -328,7 +489,11 @@ export default function ExamCorner() {
                                     </Button>
                                 </Card>
                             ) : (
-                                exams.map((exam) => (
+                                exams.map((exam) => {
+                                    const status = getWorkflowStatus(exam.id);
+                                    const progress = getStatusProgress(status);
+
+                                    return (
                                     <Card
                                         key={exam.id}
                                         className="p-6 bg-slate-900/50 border-slate-800 hover:border-blue-500/50 transition-all"
@@ -352,7 +517,7 @@ export default function ExamCorner() {
                                                 >
                                                     <Bookmark className={`h-4 w-4 ${isBookmarked(exam.id) ? 'fill-current' : ''}`} />
                                                 </Button>
-                                                {exam.analysis && (
+                                                {(exam.analysisReport || exam.analysis || getPendingReport(exam.id)) && (
                                                     <Button
                                                         variant="ghost"
                                                         size="sm"
@@ -374,66 +539,32 @@ export default function ExamCorner() {
                                             </div>
                                         </div>
 
-                                        {/* Progress Indicator */}
+                                        {/* Workflow Status */}
                                         <div className="mb-4">
                                             <div className="flex items-center justify-between text-sm mb-2">
-                                                <span className="text-slate-400">Progress</span>
-                                                <span className="text-blue-400 font-semibold">
-                                                    Step {getExamProgress(exam.id)}/6
-                                                </span>
+                                                <span className="text-slate-400">Workflow</span>
+                                                <Badge variant="outline" className={getStatusBadgeClass(status)}>
+                                                    {getStatusLabel(status)}
+                                                </Badge>
                                             </div>
                                             <div className="h-2 bg-slate-800 rounded-full overflow-hidden">
                                                 <div
                                                     className="h-full bg-gradient-to-r from-blue-500 to-purple-500 transition-all"
-                                                    style={{ width: `${(getExamProgress(exam.id) / 6) * 100}%` }}
+                                                    style={{ width: `${progress}%` }}
                                                 />
                                             </div>
                                         </div>
 
-                                        {/* Action Buttons */}
-                                        <div className="space-y-2">
-                                            {getExamProgress(exam.id) === 1 && (
-                                                <Button
-                                                    onClick={() => handleStartExam(exam.id)}
-                                                    className="w-full bg-blue-600 hover:bg-blue-700"
-                                                >
-                                                    <Play className="h-4 w-4 mr-2" />
-                                                    Start Exam Setup
-                                                </Button>
-                                            )}
-
-                                            {getExamProgress(exam.id) === 2 && (
-                                                <Button
-                                                    onClick={() => handleStartAnalysis(exam.id)}
-                                                    className="w-full bg-purple-600 hover:bg-purple-700"
-                                                >
-                                                    <FileSearch className="h-4 w-4 mr-2" />
-                                                    Begin Analysis
-                                                </Button>
-                                            )}
-
-                                            {getExamProgress(exam.id) === 3 && (
-                                                <Button
-                                                    onClick={() => handleStartPlanning(exam.id)}
-                                                    className="w-full bg-green-600 hover:bg-green-700"
-                                                >
-                                                    <Map className="h-4 w-4 mr-2" />
-                                                    Create Study Plan
-                                                </Button>
-                                            )}
-
-                                            {getExamProgress(exam.id) >= 4 && (
-                                                <Button
-                                                    onClick={() => navigate(`/exam/${exam.id}/dashboard`)}
-                                                    className="w-full bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700"
-                                                >
-                                                    <Target className="h-4 w-4 mr-2" />
-                                                    Open Dashboard
-                                                </Button>
-                                            )}
-                                        </div>
+                                        <Button
+                                            onClick={() => openExamByStatus(exam.id)}
+                                            className="w-full bg-blue-600 hover:bg-blue-700"
+                                        >
+                                            {getStatusIcon(status)}
+                                            {getStatusActionLabel(status)}
+                                        </Button>
                                     </Card>
-                                ))
+                                    );
+                                })
                             )}
                         </div>
                     </TabsContent>
@@ -442,8 +573,9 @@ export default function ExamCorner() {
                     <TabsContent value="community">
                         <CommunityExamBrowser
                             onPlanExam={handleCommunityExamImport}
+                            onBookmark={toggleCommunityBookmark}
                             onViewDetail={handleCommunityExamSelect}
-                            bookmarkedExams={bookmarkedExams || []}
+                            bookmarkedExams={communityBookmarkedExams}
                         />
                     </TabsContent>
 
@@ -464,6 +596,7 @@ export default function ExamCorner() {
                                 bookmarkedExams.map((examId) => {
                                     const exam = exams.find(e => e.id === examId);
                                     if (!exam) return null;
+                                    const status = getWorkflowStatus(exam.id);
 
                                     return (
                                         <Card
@@ -479,6 +612,9 @@ export default function ExamCorner() {
                                                         <Calendar className="h-4 w-4" />
                                                         {exam.examDate ? format(new Date(exam.examDate), 'PPP') : 'Date not set'}
                                                     </div>
+                                                    <Badge variant="outline" className={`mt-3 ${getStatusBadgeClass(status)}`}>
+                                                        {getStatusLabel(status)}
+                                                    </Badge>
                                                 </div>
                                                 <Button
                                                     variant="ghost"
@@ -491,11 +627,11 @@ export default function ExamCorner() {
                                             </div>
 
                                             <Button
-                                                onClick={() => navigate(`/exam/${exam.id}/dashboard`)}
+                                                onClick={() => openExamByStatus(exam.id)}
                                                 className="w-full bg-orange-600 hover:bg-orange-700"
                                             >
-                                                <Target className="h-4 w-4 mr-2" />
-                                                Open Exam
+                                                {getStatusIcon(status)}
+                                                {getStatusActionLabel(status)}
                                             </Button>
                                         </Card>
                                     );
@@ -533,6 +669,7 @@ export default function ExamCorner() {
                         examId={selectedExamForAnalysis}
                         examName={getExam(selectedExamForAnalysis)?.name || ''}
                         onGenerate={handleAnalysisSubmit}
+                        preloadedData={preloadedAnalysisData}
                     />
                 )
             }
@@ -580,17 +717,51 @@ export default function ExamCorner() {
                         onClose={() => setShowCommunityExamDetail(false)}
                         exam={selectedCommunityExam}
                         onPlanExam={handleCommunityExamImport}
-                        onBookmark={(id) => toggleBookmark(id)}
-                        isBookmarked={!!selectedCommunityExam && isBookmarked(selectedCommunityExam.id)}
+                        onBookmark={toggleCommunityBookmark}
+                        isBookmarked={communityBookmarkedExams.includes(selectedCommunityExam.id)}
                     />
                 )
             }
 
+            <SmartExamHunterDialog
+                isOpen={showSmartHunter}
+                onClose={() => setShowSmartHunter(false)}
+                onSelectSource={(urls) => {
+                    setUrlImporterInitialUrls(urls);
+                    setShowURLImporter(true);
+                }}
+            />
+
             <URLExamImporter
                 isOpen={showURLImporter}
-                onClose={() => setShowURLImporter(false)}
+                onClose={() => {
+                    setShowURLImporter(false);
+                    setUrlImporterInitialUrls(undefined);
+                }}
                 onImport={handleURLImport}
+                initialUrls={urlImporterInitialUrls}
+                autoStart={!!urlImporterInitialUrls && urlImporterInitialUrls.length > 0}
             />
+
+            <Dialog open={!!confirmDialog} onOpenChange={(open) => !open && setConfirmDialog(null)}>
+                <DialogContent className="bg-slate-950 border-slate-800 text-white">
+                    <DialogHeader>
+                        <DialogTitle>{confirmDialog?.title}</DialogTitle>
+                    </DialogHeader>
+                    <p className="text-sm text-slate-300">{confirmDialog?.description}</p>
+                    <div className="flex justify-end gap-2 pt-4">
+                        <Button variant="ghost" onClick={() => setConfirmDialog(null)}>
+                            Cancel
+                        </Button>
+                        <Button
+                            onClick={runConfirmedAction}
+                            className={confirmDialog?.tone === 'danger' ? 'bg-red-600 hover:bg-red-700' : undefined}
+                        >
+                            {confirmDialog?.confirmLabel}
+                        </Button>
+                    </div>
+                </DialogContent>
+            </Dialog>
         </div >
     );
 }

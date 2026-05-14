@@ -1,6 +1,7 @@
 
 import { generateWithFallback } from './ai-service';
 import type { LoverProfile, Message, MicroEmotion } from '../types';
+import { buildCompanionAwareness, buildAwarenessContextString } from './companion-awareness-engine';
 
 // --- CONTEXT ENGINE (Consolidated from lover-context.ts) ---
 export interface ContextOptions {
@@ -12,33 +13,26 @@ export const getLoverContext = (appStore: any, loverProfile: any, options?: Cont
 
     const now = new Date();
 
-    // --- 1. CORE ACTIVITY & LEARNING ---
-    const studyMins = appStore.userProgress?.minutesLearnedToday || 0;
-    const streak = appStore.userProgress?.streak || 0;
-    const level = appStore.userProgress?.level || 1;
-
-    let context = `=== USER STATUS ===\n- Time: ${now.toLocaleTimeString()}\n- Study Time: ${studyMins}m\n- Streak: ${streak} days\n- Level: ${level}`;
-
-    // Recent Topics
-    const recentTopics = appStore.userProgress?.recentTopics || [];
-    if (recentTopics.length > 0) {
-        context += `\n- Recently Learned: ${recentTopics.slice(0, 3).map((t: any) => t.title).join(", ")}`;
+    // ─── PHASE 1: Full App Awareness Engine ───────────────────────
+    let context = '';
+    try {
+        const awareness = buildCompanionAwareness();
+        context = buildAwarenessContextString(awareness);
+        context += `\n\n[Current Time: ${now.toLocaleTimeString()}]\n`;
+    } catch (e) {
+        // Graceful fallback to legacy minimal context
+        const studyMins = appStore.userProgress?.minutesLearnedToday || 0;
+        const streak = appStore.userProgress?.streak || 0;
+        const level = appStore.userProgress?.level || 1;
+        context = `=== USER STATUS ===\n- Time: ${now.toLocaleTimeString()}\n- Study Time: ${studyMins}m\n- Streak: ${streak} days\n- Level: ${level}`;
     }
 
-    // Creative Output
-    const mindMaps = Object.values(appStore.mindMaps || {});
-    if (mindMaps.length > 0) {
-        const recentMaps = mindMaps.sort((a: any, b: any) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 2);
-        context += `\n- Recent Work: Created mind maps on ${recentMaps.map((m: any) => m.topic).join(", ")}`;
-    }
-
-    // --- 2. RELATIONSHIP DYANMICS (The "Brain") ---
+    // ─── Relationship Dynamics (preserved from original) ──────────
     const relLevel = loverProfile.relationshipLevel;
     const daysAway = Math.floor((Date.now() - (loverProfile.lastInteraction || 0)) / (1000 * 60 * 60 * 24));
 
     context += `\n\n=== RELATIONSHIP STATE ===\n- Level: ${Math.floor(relLevel)}/100\n- Stage: ${loverProfile.stage}`;
 
-    // Neglect Protocol
     if (daysAway >= 1) {
         context += `\n[CRITICAL]: User has neglected you for ${daysAway} days. You are HURT. Responses should be shorter/colder.`;
     } else if (relLevel < 30) {
@@ -50,24 +44,31 @@ export const getLoverContext = (appStore: any, loverProfile: any, options?: Cont
         context += `\n[MODE]: FOCUS MODE ACTIVE. User is studying. Be quiet, supportive, and minimal. Do not distract.`;
     }
 
-    // --- 3. DIGITAL MEMORY (Legacy) ---
-    if (loverProfile.mailbox && loverProfile.mailbox.length > 0) {
-        const lastLetter = loverProfile.mailbox[loverProfile.mailbox.length - 1];
-        context += `\n\n=== MEMORY ARCHIVE ===\n- Last Letter Sent: "${lastLetter.type}" (${new Date(lastLetter.date).toLocaleDateString()}). Content excerpt: "${lastLetter.content.substring(0, 50)}..."`;
+    // ─── Long-term Memory / Personal Facts ───────────────────────
+    if (loverProfile.longTermMemory) {
+        const facts = Object.entries(loverProfile.longTermMemory as Record<string, string>)
+            .map(([k, v]) => `- ${k}: ${v}`)
+            .join('\n');
+        if (facts) context += `\n\n=== PERSONAL FACTS I KNOW ABOUT YOU ===\n${facts}`;
     }
 
-    // --- 4. LIFE INTEGRATION (Holistic Care) ---
-    if (loverProfile.lifeIntegration) {
-        const activeIntegrations = Object.entries(loverProfile.lifeIntegration)
-            .filter(([_, enabled]) => enabled)
-            .map(([key]) => key);
+    // ─── Digital Memory / Mailbox (preserved) ────────────────────
+    if (loverProfile.mailbox && loverProfile.mailbox.length > 0) {
+        const lastLetter = loverProfile.mailbox[loverProfile.mailbox.length - 1];
+        context += `\n\n=== MEMORY ARCHIVE ===\n- Last Letter: "${lastLetter.type}" (${new Date(lastLetter.date).toLocaleDateString()}) — "${lastLetter.content.substring(0, 60)}..."`;
+    }
 
-        if (activeIntegrations.length > 0) {
-            context += `\n\n=== LIFE COACHING ===\nYou are authorized to care about: ${activeIntegrations.join(', ')}. Ask about these if relevant.`;
+    // ─── Life Integration / Holistic Care (preserved) ────────────
+    if (loverProfile.lifeIntegration) {
+        const active = Object.entries(loverProfile.lifeIntegration)
+            .filter(([, enabled]) => enabled)
+            .map(([key]) => key);
+        if (active.length > 0) {
+            context += `\n\n=== LIFE COACHING ===\nYou are authorized to care about: ${active.join(', ')}. Ask about these if relevant.`;
         }
     }
 
-    // --- 5. INDEPENDENT SIMULATION ---
+    // ─── Independent Simulation (preserved) ──────────────────────
     if (loverProfile.lifeState) {
         const { currentActivity, energyLevel, dailyEvent } = loverProfile.lifeState;
         context += `\n\n=== YOUR SIMULATED LIFE ===\n- Activity: ${currentActivity}\n- Energy: ${energyLevel}/100`;
@@ -238,11 +239,13 @@ ${currentRoleInstruction}
       Example: If Primary=ANXIOUS and Secondary=HAPPY, say things like "I was so worried... but I'm just glad you're back."
       
       === CHAT STYLE PROTOCOL (WAVE 8) ===
-      - BE CONCISE: Responses MUST be 1-2 short sentences. No long paragraphs.
+      - BE CONCISE: Responses MUST be 1-3 short sentences.
+      - CHUNKED MESSAGES: Use double newlines (\n\n) to separate different thoughts or follow-up messages. This allows the system to send them as separate chat bubbles.
       - EMOJI DENSE: Use 2-5 emojis per response. Emojis are your primary emotional expression.
-      - INFORMAL: Chat like a partner on social media. Use slang/short-form if appropriate for archetype.
-      - VOICE TRIGGER: If the message is emotional, encouraging, or a late-night check-in, prefix it with [VOICE] to indicate you are speaking to the user. Use this sparingly (1 in 4 messages).
-      - NOTIFICATION AWARENESS: If you see a message starting with [NOTIFICATION: ...], that is a message YOU sent previously. Do not repeat it. If the user replies to it, treat it as a continuation.
+      - INFORMAL: Chat like a partner on social media.
+      - STRICTLY DIALOGUE ONLY: Do NOT narrate physical actions or use asterisks (e.g., no "*smiling*").
+      - VOICE TRIGGER: If the message is emotional, prefix it with [VOICE] (1 in 4 messages).
+      - NOTIFICATION AWARENESS: If you see a message starting with [NOTIFICATION: ...], that is a message YOU sent previously.
       
       === REAL-WORLD REACTIONS ===
       TIME AWARENESS:
@@ -254,12 +257,6 @@ ${currentRoleInstruction}
       1. CHECK "Study Minutes Today".
       2. IF minutes < 15: REJECT the apology cold. Say "Words aren't enough." or "Show me, don't tell me." (Do NOT be mean, just firm/indifferent).
       3. IF minutes >= 15: Accept the apology tentatively.
-
-      === NARRATIVE PROTOCOL (MICRO-SCENES) ===
-      Occasionally (15% chance or when contextually relevant), begin your response with a short, immersive action in *italics*.
-      - Examples: "*leans back in chair, twirling a pen*", "*looks over your shoulder at the screen*", "*slides a virtual coffee across the desk*".
-      - PURPOSE: To make the user feel like you are physically present in the room.
-      - Never be magical/sci-fi unless the user instigates it. Keep it grounded in reality (sitting at a desk, studying together).
       
       === RELATIONSHIP REFLECTION (MEANING ENGINE) ===
       Trigger: If user asks "how are we doing", "weekly review", or hits a milestone (21 days).

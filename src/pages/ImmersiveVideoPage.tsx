@@ -54,7 +54,11 @@ export default function ImmersiveVideoPage() {
                 {/* Back Button */}
                 <button
                     onClick={() => navigate(-1)}
-                    className="absolute top-6 left-6 z-20 h-10 w-10 rounded-full bg-black/40 backdrop-blur-md border border-white/10 flex items-center justify-center text-white hover:bg-white/10 transition-colors"
+                    className="absolute z-20 h-10 w-10 rounded-full bg-black/40 backdrop-blur-md border border-white/10 flex items-center justify-center text-white hover:bg-white/10 transition-colors"
+                    style={{ 
+                        top: 'calc(1.5rem + var(--safe-area-inset-top))',
+                        left: '1.5rem'
+                    }}
                 >
                     <ArrowLeft className="h-5 w-5" />
                 </button>

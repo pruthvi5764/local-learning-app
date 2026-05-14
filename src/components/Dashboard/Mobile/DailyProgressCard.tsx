@@ -5,6 +5,7 @@ import { Target, Zap, Trophy, ChevronRight, Clock } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
+import { StreakAura } from "@/components/ui/StreakAura";
 
 export function DailyProgressCard() {
     const { userProgress, setDailyGoal } = useAppStore();
@@ -107,11 +108,11 @@ export function DailyProgressCard() {
                         <div className="w-px h-8 bg-white/10" />
 
                         <div className="flex-1 pl-2">
-                            <p className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold mb-0.5">Current Streak</p>
-                            <div className="flex items-center gap-1.5">
-                                <Trophy className="h-3.5 w-3.5 text-purple-400" />
-                                <p className="text-sm font-bold text-purple-100">{userProgress.streak} Days</p>
-                            </div>
+                            <StreakAura 
+                                streak={userProgress.streak}
+                                minutesLearned={userProgress.minutesLearnedToday}
+                                dailyGoal={userProgress.dailyGoalMinutes}
+                            />
                         </div>
 
                         <button className="h-8 w-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors">

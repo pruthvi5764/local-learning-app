@@ -32,7 +32,10 @@ export function useVoice() {
         const loadVoices = () => {
             setVoices(voiceService.getAvailableVoices());
         };
-        window.speechSynthesis.onvoiceschanged = loadVoices;
+        const synthesis = typeof window !== 'undefined' ? window.speechSynthesis : undefined;
+        if (synthesis && synthesis.onvoiceschanged !== undefined) {
+            synthesis.onvoiceschanged = loadVoices;
+        }
 
         // Register with service
         // Note: voiceService.setCallbacks is a simple replace, which might be an issue 
@@ -84,7 +87,9 @@ export function useVoice() {
         });
 
         return () => {
-            window.speechSynthesis.onvoiceschanged = null;
+            if (synthesis && synthesis.onvoiceschanged !== undefined) {
+                synthesis.onvoiceschanged = null;
+            }
             removeListener();
         };
     }, []);
@@ -99,7 +104,7 @@ export function useVoice() {
      * Smart speak: reads selection if available, otherwise reads provided full content
      */
     const speakSmart = async (fullContent: string, language?: string, onTranslationStart?: () => void, onTranslationEnd?: () => void) => {
-        const selection = window.getSelection()?.toString().trim();
+        const selection = typeof window !== 'undefined' ? window.getSelection()?.toString().trim() : '';
         const textToRead = selection || fullContent;
 
         if (!textToRead) return;

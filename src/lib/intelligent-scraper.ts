@@ -1,7 +1,11 @@
-// Intelligent Web Scraper Service
-// Uses AI to understand and extract structured educational content from any webpage
+// intelligent-scraper.ts
+// AI-powered educational content scraper
+// v2 — raises char cap to 8k, adds discoverExamsOnPage(), uses structured text extraction
 
 import { generateWithFallback } from './ai-service';
+import { extractLinksWithContext, extractStructuredText, type PageLink } from './exam-link-extractor';
+
+// ─── Public Types ────────────────────────────────────────────────────────────
 
 export interface ScrapedEducationalContent {
     type: 'course' | 'exam' | 'syllabus' | 'schedule' | 'mixed' | 'unknown';
@@ -47,339 +51,312 @@ export interface TopicData {
 }
 
 /**
- * Fetch webpage content with CORS handling
+ * A discovered exam from a listing/hub page
  */
-async function fetchWebpageContent(url: string): Promise<string> {
-    // 1. Try Direct fetch (works if CORS is enabled on target or same origin)
+export interface ExamListing {
+    name: string;           // "JEE Main 2025"
+    description: string;    // Brief context from surrounding text
+    examUrl: string;        // Absolute URL to the exam's own page
+    tags: string[];         // ["Engineering", "National", "Entrance"]
+    confidence: number;     // 0–1
+    rawLink: PageLink;      // Original link data (for debugging)
+}
+
+// ─── Fetch Helper ─────────────────────────────────────────────────────────────
+
+/**
+ * Fetch webpage HTML with CORS proxy chain fallback
+ */
+export async function fetchWebpageContent(url: string): Promise<string> {
+    // 1) Direct fetch (works for same-origin or CORS-enabled sites)
     try {
-        const response = await fetch(url);
-        if (response.ok) {
-            const text = await response.text();
-            console.log(`✅ Direct fetch success. Size: ${text.length}`);
-            return text;
+        const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+        if (res.ok) {
+            const txt = await res.text();
+            if (txt.length > 200) {
+                console.log(`✅ Direct fetch: ${txt.length} chars`);
+                return txt;
+            }
         }
-    } catch (e) {
-        console.warn(`Direct fetch failed for ${url}, trying proxy chain...`);
+    } catch {
+        console.warn('Direct fetch failed, trying proxies…');
     }
 
-    // Proxy candidates
-    // Note: Free proxies often get rate limited or blocked. We try multiple.
+    // 2) Proxy chain
     const proxies = [
-        { name: 'corsproxy.io', url: (u: string) => `https://corsproxy.io/?${encodeURIComponent(u)}` },
-        { name: 'allorigins (json)', url: (u: string) => `https://api.allorigins.win/get?url=${encodeURIComponent(u)}`, isJson: true },
-        { name: 'allorigins (raw)', url: (u: string) => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}` },
-        { name: 'codetabs', url: (u: string) => `https://api.codetabs.com/v1/proxy/?quest=${encodeURIComponent(u)}` },
-        { name: 'google translate', url: (u: string) => `https://translate.google.com/translate?sl=auto&tl=en&u=${encodeURIComponent(u)}&client=webapp` },
+        { name: 'corsproxy.io',      fetch: (u: string) => fetch(`https://corsproxy.io/?${encodeURIComponent(u)}`),                        parse: (r: Response) => r.text() },
+        { name: 'allorigins (json)', fetch: (u: string) => fetch(`https://api.allorigins.win/get?url=${encodeURIComponent(u)}`),           parse: async (r: Response) => (await r.json()).contents as string },
+        { name: 'allorigins (raw)',  fetch: (u: string) => fetch(`https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`),            parse: (r: Response) => r.text() },
+        { name: 'codetabs',         fetch: (u: string) => fetch(`https://api.codetabs.com/v1/proxy/?quest=${encodeURIComponent(u)}`),      parse: (r: Response) => r.text() },
     ];
 
     for (const proxy of proxies) {
         try {
-            console.log(`Attempting via ${proxy.name}...`);
-            const proxyUrl = proxy.url(url);
-            const response = await fetch(proxyUrl);
-
-            if (response.ok) {
-                let text = '';
-                if (proxy.isJson) {
-                    const data = await response.json();
-                    text = data.contents;
-                } else {
-                    text = await response.text();
-                }
-
-                if (text && text.length > 500) {
-                    console.log(`✅ ${proxy.name} success. Size: ${text.length}`);
-                    return text;
-                }
-            } else {
-                console.warn(`${proxy.name} failed: ${response.status}`);
+            console.log(`Trying ${proxy.name}…`);
+            const res = await proxy.fetch(url);
+            if (!res.ok) { console.warn(`${proxy.name}: HTTP ${res.status}`); continue; }
+            const text = await proxy.parse(res);
+            if (text && text.length > 200) {
+                console.log(`✅ ${proxy.name}: ${text.length} chars`);
+                return text;
             }
         } catch (e) {
             console.warn(`${proxy.name} error:`, e);
         }
     }
 
-    throw new Error("Failed to fetch content. The website might be blocking automated access or proxies.");
+    throw new Error('All proxies failed. The site may be blocking automated access.');
 }
 
 /**
- * Clean and parse HTML content
+ * Fetch a binary resource (PDF) as a Blob
  */
-function parseAndCleanHTML(html: string): string {
-    // Create a temporary div to parse HTML
-    const parser = new DOMParser();
-    const doc = parser.parseFromString(html, 'text/html');
+export async function fetchBinaryContent(url: string): Promise<Blob | null> {
+    const proxies = [
+        (u: string) => fetch(`https://corsproxy.io/?${encodeURIComponent(u)}`),
+        (u: string) => fetch(`https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`),
+        (u: string) => fetch(u), // Direct last
+    ];
 
-    // Remove script and style tags
-    const scripts = doc.querySelectorAll('script, style, noscript');
-    scripts.forEach(el => el.remove());
+    for (const proxyFn of proxies) {
+        try {
+            const res = await proxyFn(url);
+            if (res.ok) {
+                const blob = await res.blob();
+                if (blob.size > 500) return blob;
+            }
+        } catch { /* try next */ }
+    }
+    return null;
+}
 
-    // Get text content
-    let text = doc.body.textContent || '';
+// ─── Phase 1: Exam Page Discovery ────────────────────────────────────────────
 
-    // Clean up whitespace
-    text = text
-        .replace(/\s+/g, ' ')
-        .replace(/\n+/g, '\n')
-        .trim();
+/**
+ * Discover all exams listed on a hub/listing URL.
+ * Use this FIRST when the user pastes a generic site URL.
+ *
+ * Flow:
+ *   1. Fetch the HTML
+ *   2. Pure-DOM link extraction (fast, no AI cost)
+ *   3. AI classifies which links are real exam pages
+ *
+ * @returns ExamListing[] sorted by confidence
+ */
+export async function discoverExamsOnPage(url: string): Promise<ExamListing[]> {
+    const html = await fetchWebpageContent(url);
 
-    // Limit to safe size for AI (max 1500 chars)
-    if (text.length > 1500) {
-        text = text.substring(0, 1500) + '...';
+    // Extract link candidates (pure DOM, no AI)
+    const candidates = extractLinksWithContext(html, url, 80);
+    const likelyLinks = candidates.filter(l => l.isLikelyExam);
+
+    // Also capture structured text for AI context
+    const pageText = extractStructuredText(html, 3000);
+
+    if (likelyLinks.length === 0) {
+        // No obvious exam links — run generic content analysis
+        const fallback = await analyzeWithAI(pageText, url);
+        if (fallback.exams && fallback.exams.length > 0) {
+            return fallback.exams.map(e => ({
+                name: e.name,
+                description: e.format || '',
+                examUrl: url,
+                tags: [],
+                confidence: 0.5,
+                rawLink: { text: e.name, href: url, context: '', isLikelyExam: true }
+            }));
+        }
+        return [];
     }
 
-    return text;
+    // Build AI prompt with the link candidates + page context
+    const linkSummary = likelyLinks.slice(0, 40).map((l, i) =>
+        `${i + 1}. TEXT: "${l.text}" | URL: ${l.href} | CONTEXT: ${l.context.substring(0, 120)}`
+    ).join('\n');
+
+    const prompt = `You are a forensic exam analyst. Given a list of hyperlinks found on an exam website, identify which links point to specific exam pages (not generic pages, not PDFs, not login pages).
+
+Base URL: ${url}
+Page Summary:
+${pageText.substring(0, 1500)}
+
+Found Links (candidates):
+${linkSummary}
+
+For each link that represents a SPECIFIC EXAM (e.g., "JEE Main 2025", "UPSC Civil Services", "NEET UG"), return a JSON array:
+
+[
+  {
+    "name": "Full exam name with year",
+    "description": "1-2 sentence description from context",
+    "examUrl": "Exact URL from the list above",
+    "tags": ["Engineering", "National", "2025"],
+    "confidence": 0.9
+  }
+]
+
+Rules:
+- Only include links that clearly point to a SPECIFIC exam's page
+- Do NOT include: homepage links, login links, PDF links, generic category pages
+- Return empty array [] if none qualify
+- Return ONLY valid JSON array, no markdown`;
+
+    try {
+        const raw = await generateWithFallback(prompt, { provider: 'groq', model: 'llama-3.3-70b-versatile' });
+        const clean = extractJSON(raw, true);
+        const parsed: ExamListing[] = JSON.parse(clean);
+
+        // Attach the original PageLink data
+        return parsed.map(e => ({
+            ...e,
+            rawLink: likelyLinks.find(l => l.href === e.examUrl) || likelyLinks[0]
+        })).sort((a, b) => b.confidence - a.confidence);
+    } catch (err) {
+        console.error('discoverExamsOnPage AI failed:', err);
+
+        // Graceful fallback: return the top likely links as-is
+        return likelyLinks.slice(0, 10).map(l => ({
+            name: l.text,
+            description: l.context.substring(0, 120),
+            examUrl: l.href,
+            tags: [],
+            confidence: 0.4,
+            rawLink: l
+        }));
+    }
 }
 
+// ─── Legacy: Generic Content Analysis ────────────────────────────────────────
+
 /**
- * Use AI to analyze and extract structured educational content
+ * Use AI to analyze and extract structured educational content from text.
+ * Used when the URL points directly to a syllabus/course page (not a listing).
  */
 async function analyzeWithAI(content: string, url: string): Promise<ScrapedEducationalContent> {
-    console.log("Analyzing content size:", content.length);
-    let prompt = `You are an intelligent educational content analyzer. Analyze the following webpage content and extract structured information.
+    const prompt = `You are an intelligent educational content analyzer. Analyze the following webpage content and extract structured information.
 
 URL: ${url}
 
-Your task:
-1. Identify the content type (course, exam, syllabus, schedule, mixed, or unknown)
+Tasks:
+1. Identify content type (course, exam, syllabus, schedule, mixed, or unknown)
 2. Extract all relevant educational data
-3. Structure it properly with high confidence
-4. **CRITICAL**: If this is a University/College main page (like VTU, JNTU), list the available Engineering Branches/Courses found (e.g., CSE, ISE, ME, CE) and set "requiresBranchSelection": true.
+3. If this is a university portal listing branches (VTU, JNTU etc.), list available branches and set "requiresBranchSelection": true
 
-Look for:
-- University/institution name
-- Course codes (e.g., CS101, MATH201) and names
-- Semesters/academic periods (e.g., Fall 2024, Semester 1)
-- Exam dates, formats, and details
-- Topics, subtopics, and weekly schedules
-- Grading schemes and credit hours
-- Instructors and descriptions
-- **Available Branches/Departments** (if generic university page)
-
-Return ONLY valid JSON in this exact format (no markdown, no code blocks). Use these EXACT keys:
-
+Return ONLY valid JSON (no markdown):
 {
   "type": "course",
   "confidence": 0.85,
-  "university": "Example University",
-  "availableBranches": ["CSE", "ME", "ECE"],
-  "requiresBranchSelection": true,
-  "courses": [
-    {
-      "code": "CS101",
-      "name": "Intro to CS",
-      "semester": "1",
-      "credits": 4,
-      "instructor": "Dr. Smith",
-      "description": "Basic concepts"
-    }
-  ],
-  "semesters": [
-    {
-      "name": "Fall 2024",
-      "year": 2024,
-      "courses": ["CS101"]
-    }
-  ],
-  "exams": [
-    {
-      "name": "Final Exam",
-      "course": "CS101",
-      "date": "2024-12-15",
-      "duration": 180,
-      "totalMarks": 100,
-      "format": "Theory"
-    }
-  ],
-  "topics": [
-    {
-      "name": "Algorithms",
-      "subtopics": ["Sorting", "Search"],
-      "week": 1
-    }
-  ]
+  "university": "Name",
+  "availableBranches": ["CSE", "ME"],
+  "requiresBranchSelection": false,
+  "courses": [{ "code": "CS101", "name": "Intro to CS", "semester": "1", "credits": 4 }],
+  "semesters": [{ "name": "Fall 2024", "year": 2024, "courses": ["CS101"] }],
+  "exams": [{ "name": "Final Exam", "course": "CS101", "date": "2024-12-15", "duration": 180, "totalMarks": 100, "format": "Theory" }],
+  "topics": [{ "name": "Algorithms", "subtopics": ["Sorting", "Search"], "week": 1 }]
 }
 
 Webpage Content:
 ${content}
 
-Remember: Return ONLY the JSON object, nothing else.`;
+Return ONLY the JSON object.`;
 
     try {
-        let response;
+        let response: string;
         try {
             response = await generateWithFallback(prompt, { provider: 'groq', model: 'llama-3.1-8b-instant' });
-        } catch (genError: any) {
-            // RETRY STRATEGY: If content too large, truncate fiercely and retry with minimal prompt
-            if (genError.message?.includes('413') || genError.message?.includes('too large') || genError.message?.includes('400')) {
-                console.warn("⚠️ Content too large for AI. Retrying with aggressive truncation...");
-                const shortContent = content.substring(0, 600) + '... [Truncated]';
-                // Minimal prompt for retry
-                prompt = `Analyze this content into valid JSON. Example: { "type": "course", "university": "Name", "availableBranches": ["CSE"], "requiresBranchSelection": true, "courses": [] }. Content: ${shortContent}`;
-                response = await generateWithFallback(prompt, { provider: 'groq', model: 'llama-3.1-8b-instant' });
-                console.log("✅ Retry successful with short content");
-            } else {
-                throw genError;
-            }
+        } catch (err: any) {
+            if (err.message?.includes('413') || err.message?.includes('too large') || err.message?.includes('400')) {
+                const short = content.substring(0, 800) + '... [truncated]';
+                response = await generateWithFallback(
+                    `Analyze this content into JSON: { "type": "course", "university": "Name", "courses": [] }. Content: ${short}`,
+                    { provider: 'groq', model: 'llama-3.1-8b-instant' }
+                );
+            } else throw err;
         }
 
-        // Clean the response - remove markdown code blocks if present
-        let cleanedResponse = response.trim();
-        if (cleanedResponse.startsWith('```json')) {
-            cleanedResponse = cleanedResponse.replace(/^```json\n/, '').replace(/\n```$/, '');
-        } else if (cleanedResponse.startsWith('```')) {
-            cleanedResponse = cleanedResponse.replace(/^```\n/, '').replace(/\n```$/, '');
-        }
-
-        // Extract JSON object - find first { to last }
-        const firstBrace = cleanedResponse.indexOf('{');
-        const lastBrace = cleanedResponse.lastIndexOf('}');
-
-        if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
-            cleanedResponse = cleanedResponse.substring(firstBrace, lastBrace + 1);
-        } else {
-            console.warn("AI response does not contain valid JSON structure:", cleanedResponse.substring(0, 100));
-            return {
-                type: 'unknown',
-                confidence: 0,
-                rawContent: content
-            };
-        }
-
-        const parsed = JSON.parse(cleanedResponse);
-        return {
-            ...parsed,
-            rawContent: content
-        };
-    } catch (error) {
-        console.error('AI analysis failed:', error);
-        // Return unknown type if AI fails
-        return {
-            type: 'unknown',
-            confidence: 0,
-            rawContent: content
-        };
+        const clean = extractJSON(response, false);
+        return { ...JSON.parse(clean), rawContent: content };
+    } catch {
+        return { type: 'unknown', confidence: 0, rawContent: content };
     }
 }
 
 /**
- * Augment scraped data with specific branch syllabus
- * Uses the LLM's knowledge + context to generate branch-specific syllabus
+ * Main export: Scrape and analyze educational content from a direct content URL.
+ * For listing pages, use discoverExamsOnPage() instead.
  */
-export async function augmentWithBranchData(originalData: ScrapedEducationalContent, branch: string): Promise<ScrapedEducationalContent> {
-    console.log(`Augmenting data for branch: ${branch}`);
+export async function scrapeEducationalContent(url: string): Promise<ScrapedEducationalContent> {
+    const html = await fetchWebpageContent(url);
+    const text = extractStructuredText(html, 8000); // Raised from 1,500 to 8,000
+    return analyzeWithAI(text, url);
+}
+
+// ─── Branch Augmentation (unchanged from v1) ─────────────────────────────────
+
+export async function augmentWithBranchData(
+    originalData: ScrapedEducationalContent,
+    branch: string
+): Promise<ScrapedEducationalContent> {
     const prompt = `You are an expert academic curriculum designer.
-    The user is looking for the syllabus and exam topics for:
-    University: ${originalData.university || "Generic University"}
-    Branch/Course: ${branch}
+University: ${originalData.university || 'Generic University'}
+Branch: ${branch}
 
-    Based on your knowledge of this university's standard curriculum and the provided context, generate a DETAILED structure of the key subjects and topics for this branch.
+Generate a structured syllabus JSON for this branch:
+{
+  "courses": [{ "code": "SubCode", "name": "Subject Name", "description": "Brief", "semester": "1" }],
+  "exams": [{ "name": "${branch} Exam", "totalMarks": 100, "duration": 180, "format": "Theory + Practical" }],
+  "topics": [{ "name": "Topic 1", "week": 1 }]
+}
 
-    Return valid JSON matching this format:
-    {
-      "courses": [
-         { "code": "SubCode", "name": "Subject Name", "description": "Brief summary", "semester": "Sem Number" }
-      ],
-      "exams": [
-         { "name": "${branch} Exam", "totalMarks": 100, "duration": 180, "format": "Theory + Practical" }
-      ],
-      "topics": [
-         { "name": "Subject Topic 1", "week": 1 }
-      ]
-    }
-
-    Context (from website):
-    ${originalData.rawContent?.substring(0, 800) || "No context"}
-    `;
+Context (from website):
+${originalData.rawContent?.substring(0, 800) || 'No context'}`;
 
     try {
-        const response = await generateWithFallback(prompt, { provider: 'groq', model: 'llama-3.1-8b-instant' });
-        // Clean the response
-        let cleanedResponse = response.trim();
-        if (cleanedResponse.startsWith('```json')) cleanedResponse = cleanedResponse.replace(/^```json\n/, '').replace(/\n```$/, '');
-        else if (cleanedResponse.startsWith('```')) cleanedResponse = cleanedResponse.replace(/^```\n/, '').replace(/\n```$/, '');
-
-        const firstBrace = cleanedResponse.indexOf('{');
-        const lastBrace = cleanedResponse.lastIndexOf('}');
-        if (firstBrace !== -1 && lastBrace !== -1) cleanedResponse = cleanedResponse.substring(firstBrace, lastBrace + 1);
-
-        const augmentedParts = JSON.parse(cleanedResponse);
-
-        return {
-            ...originalData,
-            ...augmentedParts, // Override generic data with specific branch data
-            type: 'course', // Now it's a specific course
-            requiresBranchSelection: false // Done
-        };
-    } catch (e) {
-        console.error("Failed to augment data:", e);
+        const raw = await generateWithFallback(prompt, { provider: 'groq', model: 'llama-3.1-8b-instant' });
+        const clean = extractJSON(raw, false);
+        return { ...originalData, ...JSON.parse(clean), type: 'course', requiresBranchSelection: false };
+    } catch {
         return originalData;
     }
 }
 
-/**
- * Main function: Scrape and analyze educational content from URL
- */
-export async function scrapeEducationalContent(url: string): Promise<ScrapedEducationalContent> {
-    try {
-        // Step 1: Fetch webpage content
-        const html = await fetchWebpageContent(url);
+// ─── Validation & Summaries ───────────────────────────────────────────────────
 
-        // Step 2: Parse and clean HTML
-        const cleanedContent = parseAndCleanHTML(html);
-
-        // Step 3: AI Analysis
-        const analysis = await analyzeWithAI(cleanedContent, url);
-
-        return analysis;
-    } catch (error) {
-        throw new Error(`Scraping failed: ${error instanceof Error ? error.message : 'Unknown error'}`);
-    }
-}
-
-/**
- * Validate scraped content
- */
 export function validateScrapedContent(content: ScrapedEducationalContent): boolean {
-    if (content.type === 'unknown' || content.confidence < 0.5) {
-        return false;
-    }
-
-    const hasData = Boolean(
-        (content.courses && content.courses.length > 0) ||
-        (content.exams && content.exams.length > 0) ||
-        (content.topics && content.topics.length > 0) ||
-        (content.semesters && content.semesters.length > 0)
+    if (content.type === 'unknown' || content.confidence < 0.5) return false;
+    return Boolean(
+        (content.courses?.length ?? 0) > 0 ||
+        (content.exams?.length ?? 0) > 0 ||
+        (content.topics?.length ?? 0) > 0 ||
+        (content.semesters?.length ?? 0) > 0
     );
-
-    return hasData;
 }
 
-/**
- * Get human-readable summary of scraped content
- */
 export function getScrapedContentSummary(content: ScrapedEducationalContent): string {
     const parts: string[] = [];
-
-    if (content.university) {
-        parts.push(`University: ${content.university}`);
-    }
-
-    if (content.courses && content.courses.length > 0) {
-        parts.push(`${content.courses.length} course(s)`);
-    }
-
-    if (content.exams && content.exams.length > 0) {
-        parts.push(`${content.exams.length} exam(s)`);
-    }
-
-    if (content.topics && content.topics.length > 0) {
-        parts.push(`${content.topics.length} topic(s)`);
-    }
-
-    if (content.semesters && content.semesters.length > 0) {
-        parts.push(`${content.semesters.length} semester(s)`);
-    }
-
+    if (content.university) parts.push(`University: ${content.university}`);
+    if (content.courses?.length) parts.push(`${content.courses.length} course(s)`);
+    if (content.exams?.length) parts.push(`${content.exams.length} exam(s)`);
+    if (content.topics?.length) parts.push(`${content.topics.length} topic(s)`);
+    if (content.semesters?.length) parts.push(`${content.semesters.length} semester(s)`);
     return parts.join(' • ') || 'No structured data found';
+}
+
+// ─── Internal Helpers ─────────────────────────────────────────────────────────
+
+function extractJSON(raw: string, isArray: boolean): string {
+    let clean = raw.trim();
+    // Strip markdown code fences
+    clean = clean.replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '');
+
+    if (isArray) {
+        const first = clean.indexOf('[');
+        const last = clean.lastIndexOf(']');
+        if (first !== -1 && last > first) return clean.substring(first, last + 1);
+    } else {
+        const first = clean.indexOf('{');
+        const last = clean.lastIndexOf('}');
+        if (first !== -1 && last > first) return clean.substring(first, last + 1);
+    }
+    return clean;
 }

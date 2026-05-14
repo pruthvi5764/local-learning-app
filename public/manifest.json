@@ -1,11 +1,12 @@
 {
-    "name": "LearnEng - AI Learning",
-    "short_name": "LearnEng",
+    "name": "CORE - AI Learning",
+    "short_name": "CORE",
     "description": "Personalized AI Learning Roadmaps and Assistant",
-    "start_url": "/",
+    "start_url": "./",
+    "scope": "./",
     "display": "standalone",
-    "background_color": "#ffffff",
-    "theme_color": "#ffffff",
+    "background_color": "#000000",
+    "theme_color": "#000000",
     "orientation": "portrait",
     "icons": [
         {

@@ -9,6 +9,9 @@ interface CommunityState {
     projects: ProjectIdea[];
     reels: Reel[];
     seenVideoIds: string[];
+    reelsQuery: string;
+    reelsNextPageToken: string | null;
+    reelsHasMore: boolean;
 
     // UI State
     isLoading: boolean;
@@ -92,22 +95,78 @@ const MOCK_SQUADS: Squad[] = [
 ];
 
 const MOCK_REELS: Reel[] = []; // Start empty to enforce "user uploads only"
+const COMMUNITY_STORE_VERSION = 2;
+
+type PersistedCommunitySlice = Pick<
+    CommunityState,
+    | 'groups'
+    | 'projects'
+    | 'reels'
+    | 'seenVideoIds'
+    | 'reelsQuery'
+    | 'reelsNextPageToken'
+    | 'reelsHasMore'
+    | 'activeGroupId'
+    | 'activeGroupTab'
+    | 'isLiveStudioOpen'
+    | 'groupMessages'
+>;
+
+function createPersistDefaults(): PersistedCommunitySlice {
+    return {
+        groups: MOCK_SQUADS.filter(s => s.type === 'study'),
+        projects: MOCK_SQUADS.filter(s => s.type === 'project'),
+        reels: MOCK_REELS,
+        seenVideoIds: [],
+        reelsQuery: 'coding tips',
+        reelsNextPageToken: null,
+        reelsHasMore: true,
+        activeGroupId: null,
+        activeGroupTab: 'chat',
+        isLiveStudioOpen: false,
+        groupMessages: {},
+    };
+}
+
+function sanitizePersistedCommunityState(value: unknown): PersistedCommunitySlice {
+    const defaults = createPersistDefaults();
+    if (!value || typeof value !== 'object') {
+        return defaults;
+    }
+
+    const state = value as Partial<CommunityState>;
+    const seenVideoIds = Array.isArray(state.seenVideoIds)
+        ? state.seenVideoIds.filter((id): id is string => typeof id === 'string')
+        : defaults.seenVideoIds;
+
+    return {
+        groups: Array.isArray(state.groups) ? state.groups : defaults.groups,
+        projects: Array.isArray(state.projects) ? state.projects : defaults.projects,
+        reels: Array.isArray(state.reels) ? state.reels : defaults.reels,
+        seenVideoIds,
+        reelsQuery: typeof state.reelsQuery === 'string' ? state.reelsQuery : defaults.reelsQuery,
+        reelsNextPageToken:
+            typeof state.reelsNextPageToken === 'string' ? state.reelsNextPageToken : defaults.reelsNextPageToken,
+        reelsHasMore: typeof state.reelsHasMore === 'boolean' ? state.reelsHasMore : defaults.reelsHasMore,
+        activeGroupId: typeof state.activeGroupId === 'string' ? state.activeGroupId : null,
+        activeGroupTab: typeof state.activeGroupTab === 'string' ? state.activeGroupTab : defaults.activeGroupTab,
+        isLiveStudioOpen:
+            typeof state.isLiveStudioOpen === 'boolean' ? state.isLiveStudioOpen : defaults.isLiveStudioOpen,
+        groupMessages:
+            state.groupMessages && typeof state.groupMessages === 'object'
+                ? (state.groupMessages as Record<string, GroupMessage[]>)
+                : defaults.groupMessages,
+    };
+}
 
 export const useCommunityStore = create<CommunityState>()(
     persist(
         (set, get) => ({
-            groups: MOCK_SQUADS.filter(s => s.type === 'study'),
-            projects: MOCK_SQUADS.filter(s => s.type === 'project'),
-            reels: MOCK_REELS,
-            seenVideoIds: [],
-            activeGroupId: null,
+            ...createPersistDefaults(),
             // Live Studio
-            isLiveStudioOpen: false,
             setLiveStudioOpen: (isOpen) => set({ isLiveStudioOpen: isOpen }),
 
             // Group Messages Logic
-            groupMessages: {},
-
             // UI State Initial Values
             isLoading: false,
             error: null,
@@ -116,7 +175,6 @@ export const useCommunityStore = create<CommunityState>()(
             // Actions
             setActiveGroup: (id) => set({ activeGroupId: id }),
 
-            activeGroupTab: 'chat',
             setActiveGroupTab: (tab) => set({ activeGroupTab: tab }),
 
             joinGroup: (groupId) => {
@@ -283,16 +341,22 @@ export const useCommunityStore = create<CommunityState>()(
             },
 
             fetchReels: async (query, append = false) => {
-                const { reels, seenVideoIds } = get();
+                const { reels, seenVideoIds, reelsNextPageToken, reelsHasMore } = get();
+                if (append && (!reelsHasMore || !reelsNextPageToken)) {
+                    return;
+                }
+
                 set({ isLoading: true });
                 try {
+                    const nextToken = append ? reelsNextPageToken || undefined : undefined;
                     // Use searchShorts for better vertical content
-                    const searchResult = await searchShorts(query, 20); // Fetch more to allow for filtering
+                    const searchResult = await searchShorts(query, 20, nextToken); // Fetch more to allow for filtering
                     if (searchResult && searchResult.videos) {
+                        const existingIds = new Set(reels.map(r => r.id));
                         // Filter out duplicates AND already seen videos
                         const filteredVideos = searchResult.videos.filter(v =>
-                            !seenVideoIds.includes(v.id) &&
-                            (append ? !reels.some(r => r.id === v.id) : true)
+                            (append ? !seenVideoIds.includes(v.id) : true) &&
+                            (append ? !existingIds.has(v.id) : true)
                         );
 
                         const newReels: Reel[] = filteredVideos.map(v => ({
@@ -309,12 +373,21 @@ export const useCommunityStore = create<CommunityState>()(
                             description: v.description
                         }));
 
+                        const hasMore = Boolean(searchResult.nextPageToken);
                         set({
                             reels: append ? [...reels, ...newReels] : newReels,
+                            reelsQuery: query,
+                            reelsNextPageToken: searchResult.nextPageToken || null,
+                            reelsHasMore: hasMore,
                             isLoading: false
                         });
                     } else {
-                        set({ isLoading: false });
+                        set({
+                            reelsQuery: query,
+                            reelsNextPageToken: null,
+                            reelsHasMore: false,
+                            isLoading: false
+                        });
                     }
                 } catch (err) {
                     console.error("Failed to fetch reels", err);
@@ -355,7 +428,21 @@ export const useCommunityStore = create<CommunityState>()(
         }),
         {
             name: 'community-storage',
-            version: 1 // Force update to load new mock data structure
+            version: COMMUNITY_STORE_VERSION,
+            migrate: (persistedState, _version) => sanitizePersistedCommunityState(persistedState),
+            partialize: (state): PersistedCommunitySlice => ({
+                groups: state.groups,
+                projects: state.projects,
+                reels: state.reels,
+                seenVideoIds: state.seenVideoIds,
+                reelsQuery: state.reelsQuery,
+                reelsNextPageToken: state.reelsNextPageToken,
+                reelsHasMore: state.reelsHasMore,
+                activeGroupId: state.activeGroupId,
+                activeGroupTab: state.activeGroupTab,
+                isLiveStudioOpen: state.isLiveStudioOpen,
+                groupMessages: state.groupMessages,
+            }),
         }
     )
 );

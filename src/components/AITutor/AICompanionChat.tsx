@@ -28,6 +28,7 @@ import {
 import { useLoverStore } from '@/store/useLoverStore';
 import { useAppStore } from '@/store/useAppStore';
 import { generateLoverResponse, getLoverContext } from '@/lib/lover-service';
+import { extractFactsFromMessage, shouldRunDeepExtraction, deepExtractFacts } from '@/lib/companion-fact-extractor';
 import { AICallOverlay } from './AICallOverlay';
 import { LoverOnboarding } from './LoverOnboarding';
 import { RelationshipSettings } from './RelationshipSettings';
@@ -89,6 +90,7 @@ export function AICompanionChat({
 
     const [isAgentSpeaking, setIsAgentSpeaking] = useState(false);
     const [isFocusing, setIsFocusing] = useState(false);
+    const userMessageCountRef = useRef(0); // Phase 3: message counter for deep extraction
 
     // Sync voice service state
     useEffect(() => {
@@ -171,13 +173,11 @@ export function AICompanionChat({
             type: 'text'
         });
 
-        // WAVE 11: Fact Extraction (Simulated)
-        if (userMessage.toLowerCase().includes("i like") || userMessage.toLowerCase().includes("my favorite")) {
-            const factMatch = userMessage.match(/(?:i like|my favorite) (.*)/i);
-            if (factMatch && factMatch[1]) {
-                addFact(`Preference: ${new Date().toLocaleDateString()}`, factMatch[1]);
-            }
-        }
+        // PHASE 3 — Instant Fact Extraction (zero latency, always runs)
+        const instantFacts = extractFactsFromMessage(userMessage);
+        instantFacts.forEach(({ key, value }) => addFact(key, value));
+
+        userMessageCountRef.current += 1;
 
         setIsLoading(true);
 
@@ -198,15 +198,61 @@ export function AICompanionChat({
                 isTTS = true;
             }
 
-            addMessage({
-                role: 'assistant',
-                content: finalResponse,
-                type: 'text',
-                isTTS
-            });
+            // --- IMPROVED CHUNKING (WhatsApp-style) ---
+            // Split by newlines OR by sentence boundaries if a single chunk is too long (>120 chars)
+            let chunks = finalResponse.split('\n')
+                .map(c => c.trim())
+                .filter(c => c.length > 0);
 
-            if (isTTS) {
-                voiceService.speak(finalResponse);
+            // Sub-split long blocks into sentences if they are long and have no newlines
+            const refinedChunks: string[] = [];
+            chunks.forEach(chunk => {
+                if (chunk.length > 150) {
+                    const sentenceSplit = chunk.split(/(?<=[.!?])\s+/);
+                    refinedChunks.push(...sentenceSplit);
+                } else {
+                    refinedChunks.push(chunk);
+                }
+            });
+            chunks = refinedChunks.filter(c => c.length > 0);
+
+            // --- DYNAMIC DELAY (WhatsApp-style unpredictable timing) ---
+            const isShortResponse = finalResponse.length < 30;
+            const quickReplyProbability = isShortResponse ? 0.7 : 0.25;
+            const initialDelay = Math.random() < quickReplyProbability
+                ? 300 + (Math.random() * 500)   // Fast: 300-800ms
+                : 1200 + (Math.random() * 1800); // Normal: 1.2-3s
+                
+            await new Promise(resolve => setTimeout(resolve, initialDelay));
+
+            for (let i = 0; i < chunks.length; i++) {
+                const chunk = chunks[i];
+                const isLast = i === chunks.length - 1;
+
+                // Simulated "typing" delay between chunks
+                if (i > 0) {
+                    const typingDelay = 1000 + (chunk.length * 25) + (Math.random() * 1000);
+                    await new Promise(resolve => setTimeout(resolve, typingDelay));
+                }
+
+                addMessage({
+                    role: 'assistant',
+                    content: chunk,
+                    type: 'text',
+                    isTTS: isLast && isTTS
+                });
+
+                if (isLast && isTTS) {
+                    voiceService.speak(finalResponse);
+                }
+            }
+
+            // PHASE 3 — Deep AI Fact Extraction (fires every 5 msgs, non-blocking)
+            if (shouldRunDeepExtraction(userMessageCountRef.current)) {
+                const historySnapshot = [...chatHistory];
+                deepExtractFacts(historySnapshot).then(deepFacts => {
+                    deepFacts.forEach(({ key, value }) => addFact(key, value));
+                });
             }
 
             // WAVE 15: AI-Sent Photo Simulation (10% chance)
@@ -404,6 +450,9 @@ export function AICompanionChat({
                 "fixed bottom-0 md:bottom-6 right-0 md:right-6 w-full md:w-[380px] h-[100dvh] md:h-[650px] flex flex-col z-[100] overflow-hidden",
                 "border border-white/10 shadow-[0_20px_60px_-15px_rgba(0,0,0,0.8)] bg-slate-950/40 backdrop-blur-3xl rounded-none md:rounded-[32px] ring-1 ring-white/5"
             )}
+            style={{ 
+                paddingBottom: 'var(--safe-area-inset-bottom)',
+            }}
         >
             {showSettings && <RelationshipSettings onClose={() => setShowSettings(false)} />}
             <AnimatePresence>
@@ -416,24 +465,26 @@ export function AICompanionChat({
                     />
                 )}
             </AnimatePresence>
-
-            {/* Premium Glass Header */}
-            <div className="relative px-5 py-3.5 flex justify-between items-center bg-white/[0.02] border-b border-white/5 backdrop-blur-md z-10">
-                <div className="flex items-center gap-3">
-                    <Button
-                        variant="ghost"
-                        size="icon"
-                        className="md:hidden text-slate-400 hover:text-white -ml-2"
-                        onClick={onClose}
-                    >
-                        <ArrowLeft className="h-5 w-5" />
-                    </Button>
-
+ 
+            {/* Premium Minimalist Header */}
+            <div 
+                className="relative px-6 flex justify-between items-center bg-white/[0.03] border-b border-white/5 backdrop-blur-xl z-10"
+                style={{ 
+                    paddingTop: 'calc(1rem + var(--safe-area-inset-top))',
+                    paddingBottom: '1rem'
+                }}
+            >
+                <div className="flex items-center gap-4">
                     <div className="relative group">
+                        {/* Glowing Ring representing Mood/Status */}
                         <div className={cn(
-                            "w-11 h-11 rounded-full p-0.5 bg-gradient-to-tr from-indigo-500 via-purple-500 to-pink-500 opacity-80 group-hover:opacity-100 transition-all duration-500 shadow-lg shadow-indigo-500/20"
+                            "absolute -inset-1 rounded-full blur-md opacity-40 group-hover:opacity-70 transition-all duration-700",
+                            moodStyles.primary === 'text-emerald-400' ? "bg-emerald-500/50" : 
+                            moodStyles.primary === 'text-rose-400' ? "bg-rose-500/50" :
+                            moodStyles.primary === 'text-amber-400' ? "bg-amber-500/50" : "bg-indigo-500/50"
                         )} />
-                        <div className="absolute inset-0.5 rounded-full bg-black overflow-hidden flex items-center justify-center">
+                        
+                        <div className="relative w-12 h-12 rounded-full p-0.5 bg-gradient-to-tr from-white/20 to-transparent border border-white/10 overflow-hidden">
                             <LiveAvatar
                                 src={lover.avatar}
                                 alt={lover.name}
@@ -442,62 +493,49 @@ export function AICompanionChat({
                                 isFocusing={isFocusing}
                             />
                         </div>
-                        <div className="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-emerald-500 border-2 border-[#030712] rounded-full shadow-lg" />
+                        {/* Live Status Dot */}
+                        <div className="absolute bottom-0.5 right-0.5 w-3 h-3 bg-emerald-500 border-2 border-[#030712] rounded-full shadow-[0_0_8px_rgba(16,185,129,0.8)]" />
                     </div>
-
-                    <div>
-                        <h3 className="font-bold text-white text-base tracking-tight leading-none mb-1 flex items-center gap-1.5">
+ 
+                    <div className="flex flex-col">
+                        <h3 className="font-bold text-white text-lg tracking-tight leading-tight group-hover:text-indigo-200 transition-colors">
                             {lover.name}
-                            <div className="w-1 h-1 rounded-full bg-emerald-500 animate-pulse shadow-[0_0_8px_rgba(16,185,129,0.5)]" />
                         </h3>
-                        <div className="flex items-center gap-1.5">
-                            <span className={cn(
-                                "text-[9px] px-1.5 py-0 rounded-full font-bold uppercase tracking-widest border border-white/10 bg-white/5",
-                                moodStyles.primary
-                            )}>
-                                {lover.mood || 'CALM'}
-                            </span>
-                            <span className="text-[9px] text-indigo-300/60 font-black uppercase tracking-tighter">
-                                {Math.round(lover.relationshipLevel)}% Synced
-                            </span>
-                        </div>
                     </div>
                 </div>
-
-                <div className="flex items-center gap-0 opacity-40 hover:opacity-100 transition-opacity">
+ 
+                <div className="flex items-center gap-1.5 overflow-hidden">
                     <Button
                         variant="ghost"
                         size="icon"
                         onClick={handleCall}
-                        className="text-slate-400 hover:text-white hover:bg-white/10 rounded-full h-8 w-8"
+                        title="Voice Call"
+                        className="text-slate-400 hover:text-white hover:bg-white/10 rounded-full h-9 w-9 transition-all active:scale-95"
                     >
-                        <Phone className="h-3.5 w-3.5" />
+                        <Phone className="h-4 w-4" />
                     </Button>
+                    
                     <Button
                         variant="ghost"
                         size="icon"
-                        onClick={() => setShowSettings(!showSettings)}
-                        className="text-slate-400 hover:text-indigo-400 hover:bg-indigo-500/10 rounded-full h-8 w-8"
+                        onClick={clearHistory}
+                        title="Clear History"
+                        className="text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 rounded-full h-9 w-9 transition-all active:scale-95"
                     >
-                        <Settings2 className="h-3.5 w-3.5" />
+                        <Trash2 className="h-4 w-4" />
                     </Button>
+ 
+                    <div className="w-px h-6 bg-white/10 mx-1" />
+ 
                     <Button
                         variant="ghost"
                         size="icon"
-                        onClick={() => setShowGallery(!showGallery)}
-                        className="text-slate-400 hover:text-pink-400 hover:bg-pink-500/10 rounded-full h-8 w-8"
+                        onClick={onClose}
+                        title="Close"
+                        className="text-slate-400 hover:text-white hover:bg-white/10 rounded-full h-9 w-9 transition-all active:scale-95"
                     >
-                        <ImageIcon className="h-3.5 w-3.5" />
+                        <X className="h-4 w-4" />
                     </Button>
-                    <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => setMinimized(true)}
-                        className="hidden md:flex text-slate-400 hover:text-white hover:bg-white/10 rounded-full h-8 w-8"
-                    >
-                        <Minimize2 className="h-3.5 w-3.5" />
-                    </Button>
-
                 </div>
             </div>
 
@@ -633,11 +671,17 @@ export function AICompanionChat({
                     </Button>
 
                     <Input
+                        type="text"
                         value={input}
                         onChange={(e) => setInput(e.target.value)}
                         onKeyPress={handleKeyPress}
                         placeholder="Say something..."
-                        className="flex-1 bg-transparent border-none text-white placeholder:text-slate-500 focus-visible:ring-0 h-10 px-2 shadow-none text-[15px]"
+                        autoComplete="off"
+                        autoCorrect="on"
+                        autoCapitalize="sentences"
+                        spellCheck="true"
+                        inputMode="text"
+                        className="flex-1 bg-transparent border-none text-white placeholder:text-slate-500 focus-visible:ring-0 h-11 px-2 shadow-none text-[15.5px]"
                     />
 
                     <div className="flex items-center gap-1 pr-1">

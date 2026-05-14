@@ -357,9 +357,13 @@ export const HandwrittenNote = forwardRef<HandwrittenNoteHandle, HandwrittenNote
             <div className={cn(
                 "flex flex-col items-center justify-start overflow-hidden perspective-[2000px]",
                 variant === 'overlay'
-                    ? "fixed inset-0 z-[200] bg-black/80 backdrop-blur-md pt-4 pb-8"
+                    ? "fixed inset-0 z-[200] bg-black/80 backdrop-blur-md pb-8"
                     : "w-full h-full bg-transparent p-0"
-            )}>
+            )}
+            style={{ 
+                paddingTop: variant === 'overlay' ? 'calc(1rem + var(--safe-area-inset-top))' : undefined 
+            }}
+            >
                 {/* Export Progress Overlay */}
                 <AnimatePresence>
                     {isExporting && (
@@ -390,7 +394,10 @@ export const HandwrittenNote = forwardRef<HandwrittenNoteHandle, HandwrittenNote
                 </AnimatePresence>
                 {/* Close Button & Font Selector (Overlay Only) */}
                 {variant === 'overlay' && (
-                    <div className="absolute top-4 right-4 z-50 flex gap-2 export-hide">
+                    <div 
+                        className="absolute right-4 z-50 flex gap-2 export-hide"
+                        style={{ top: 'calc(1rem + var(--safe-area-inset-top))' }}
+                    >
                         <Button
                             variant="ghost"
                             size="icon"

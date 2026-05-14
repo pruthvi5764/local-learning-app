@@ -16,6 +16,8 @@ import type {
     AnalysisConfidence,
     ExamAnalysisReport
 } from '@/types/examTypes';
+import { extractTextFromPDF } from './pdf-text-extractor';
+import { generateAdvancedInsights } from './examAdvancedIntelligence';
 
 // ============================================================================
 // FIX 5: DOWNSTREAM TRIGGER ASSERTIONS
@@ -90,22 +92,23 @@ function stage0_entryGate(
 // ============================================================================
 
 /**
- * Stage 1: Clean and normalize inputs without inference
+ * Stage 1: Clean, normalize inputs and extract real text from PDF files.
+ * THIS IS NOW ASYNC — pdf-text-extractor lazy-loads PDF.js on first call.
  */
-function stage1_canonicalize(
+async function stage1_canonicalize(
     syllabusText?: string,
     modelPaperFiles?: File[]
-): CanonicalInput {
+): Promise<CanonicalInput> {
     const syllabusTextChunks: TextChunk[] = [];
     const paperTextChunks: TextChunk[] = [];
 
     // Process syllabus text
     if (syllabusText && syllabusText.trim()) {
         const cleaned = syllabusText
-            .replace(/\r\n/g, '\n') // Normalize line endings
-            .replace(/\t/g, ' ') // Replace tabs with spaces
-            .replace(/  +/g, ' ') // Collapse multiple spaces
-            .replace(/^\s+|\s+$/gm, ''); // Trim each line
+            .replace(/\r\n/g, '\n')
+            .replace(/\t/g, ' ')
+            .replace(/  +/g, ' ')
+            .replace(/^\s+|\s+$/gm, '');
 
         syllabusTextChunks.push({
             source: 'syllabus',
@@ -114,126 +117,179 @@ function stage1_canonicalize(
         });
     }
 
-    // Process model papers (for now, just store file info - actual parsing happens in stage 3)
-    if (modelPaperFiles) {
-        modelPaperFiles.forEach((file, index) => {
-            paperTextChunks.push({
-                source: 'model-paper',
-                sourceId: `paper-${index + 1}`,
-                text: file.name, // Placeholder - actual text extraction happens later
-                cleanedText: file.name
-            });
-        });
+    // Process model papers — extract real text from each PDF File
+    if (modelPaperFiles && modelPaperFiles.length > 0) {
+        const extractions = await Promise.all(
+            modelPaperFiles.map(async (file, index) => {
+                try {
+                    const result = await extractTextFromPDF(file);
+                    if (result.success && result.text.length > 50) {
+                        const cleaned = result.text
+                            .replace(/\r\n/g, '\n')
+                            .replace(/\t/g, ' ')
+                            .replace(/  +/g, ' ')
+                            .replace(/^\s+|\s+$/gm, '');
+                        return {
+                            source: 'model-paper' as const,
+                            sourceId: `paper-${index + 1}`,
+                            text: result.text,
+                            cleanedText: cleaned
+                        };
+                    } else {
+                        // Extraction failed or returned trivial text — log sentinel
+                        console.warn(
+                            `[Stage1] PDF text extraction yielded < 50 chars for ${file.name}. ` +
+                            `Pages: ${result.pageCount}. Error: ${result.error || 'none'}`
+                        );
+                        return {
+                            source: 'model-paper' as const,
+                            sourceId: `paper-${index + 1}`,
+                            text: `(No extractable text — file: ${file.name})`,
+                            cleanedText: `(No extractable text — file: ${file.name})`
+                        };
+                    }
+                } catch (err) {
+                    console.warn(`[Stage1] PDF extraction threw for ${file.name}:`, err);
+                    return {
+                        source: 'model-paper' as const,
+                        sourceId: `paper-${index + 1}`,
+                        text: `(Extraction error — file: ${file.name})`,
+                        cleanedText: `(Extraction error — file: ${file.name})`
+                    };
+                }
+            })
+        );
+        paperTextChunks.push(...extractions);
     }
 
-    return {
-        syllabusTextChunks,
-        paperTextChunks
-    };
+    return { syllabusTextChunks, paperTextChunks };
 }
 
 // ============================================================================
-// STAGE 2: SYLLABUS STRUCTURE EXTRACTION
+// STAGE 2: SYLLABUS STRUCTURE EXTRACTION (AI-POWERED + REGEX FALLBACK)
 // ============================================================================
 
+import { buildSyllabusExtractionPrompt, callForensicAI } from './forensicAIPrompt';
+import { generateWithFallback, safeJsonParse } from './ai-service';
+
 /**
- * Stage 2: Extract structure from syllabus (exact text only, no inference)
- * ISSUE 1 FIX: Returns ObservedSyllabusStructure (not authoritative)
- * FIX 3: Only trim + casing normalization allowed
+ * Stage 2: AI-powered syllabus structure extraction with regex fallback.
+ * PRIMARY  → Forensic AI prompt (handles messy, non-linear, PDF-paste formats)
+ * FALLBACK → Regex-based parser (when AI is unavailable or returns invalid data)
  */
 async function stage2_extractStructure(
     chunks: TextChunk[]
 ): Promise<ObservedSyllabusStructure> {
     if (chunks.length === 0) {
-        return {
-            structureType: 'observed-from-text',
-            authority: 'user-provided',
-            subjects: []
-        };
+        return { structureType: 'observed-from-text', authority: 'user-provided', subjects: [] };
     }
 
-    // For now, return a simple structure
-    // TODO: Add AI-powered extraction in next iteration
+    const text = chunks[0].cleanedText;
+
+    // ── PRIMARY PATH: AI-powered extraction ──────────────────────────────────
+    try {
+        const prompt = buildSyllabusExtractionPrompt(text);
+        const result = await callForensicAI(
+            prompt,
+            'syllabus',
+            (p) => generateWithFallback(p, { provider: 'groq', model: 'llama-3.3-70b-versatile' })
+        );
+
+        if (result.success && result.data && Array.isArray(result.data.subjects)) {
+            console.log('✅ Stage 2: AI extraction successful');
+            return result.data as ObservedSyllabusStructure;
+        }
+        console.warn('⚠️ Stage 2: AI extraction failed validation, falling back to regex', result.error);
+    } catch (aiErr) {
+        console.warn('⚠️ Stage 2: AI unavailable, falling back to regex', aiErr);
+    }
+
+    // ── FALLBACK PATH: Hardened regex parser ─────────────────────────────────
+    return stage2_regexFallback(text);
+}
+
+/**
+ * Hardened regex-based fallback parser.
+ * Handles common syllabus formats: numbered lists, bullets, section headers.
+ */
+function stage2_regexFallback(text: string): ObservedSyllabusStructure {
     const structure: ObservedSyllabusStructure = {
         structureType: 'observed-from-text',
         authority: 'user-provided',
         subjects: []
     };
 
-    // Simple parsing: look for subject headers and topic lists
-    const text = chunks[0].cleanedText;
     const lines = text.split('\n');
-
     let currentSubject: any = null;
 
-    // Patterns for subject headers and topics
+    // Extended subject header patterns
     const subjectPatterns = [
-        /^(PHYSICS|CHEMISTRY|MATHEMATICS|BIOLOGY|ENGLISH|APTITUDE|REASONING|GENERAL KNOWLEDGE|ECONOMICS)$/i,
-        /^(Section|Part|Subject|Module|Unit)\s*[:\-\d]*\s*([A-Za-z\s]{3,})$/i,
-        /^\d+\.\s+([A-Z\s]{3,})$/,
-        /^[A-Z\s]{4,}:$/ // "GENERAL SCIENCE:"
+        /^(PHYSICS|CHEMISTRY|MATHEMATICS|BIOLOGY|ENGLISH|APTITUDE|REASONING|GENERAL\s+KNOWLEDGE|ECONOMICS|SCIENCE|HISTORY|GEOGRAPHY|CIVICS|COMPUTER\s+SCIENCE|STATISTICS)$/i,
+        /^(Section|Part|Subject|Module|Unit)\s*[:\-\d]*\s*([A-Za-z][\w\s]{2,})$/i,
+        /^(Chapter|Unit)\s*\d+\s*[:\-]\s*(.+)$/i,
+        /^\d+\.\s+([A-Z][A-Z\s]{3,})$/,
+        /^[A-Z\s]{4,}:$/,
+        /^#{1,3}\s+(.+)$/, // Markdown headings
     ];
 
+    // Extended topic patterns
     const topicPatterns = [
-        /^[-•*]\s*(.+)$/, // Bullets
-        /^\d+\.\d+\s*(.+)$/, // 1.1 Topic
-        /^[A-Z]\.\s*(.+)$/, // A. Topic
-        /^\d+\)\s*(.+)$/, // 1) Topic
-        /^(Chapter|Topic|Concept)\s*\d*\s*[:\-]?\s*(.+)$/i
+        /^[-•*→]\s*(.+)$/,
+        /^\d+\.\d+\s*(.+)$/,
+        /^[A-Z]\.\s*(.+)$/,
+        /^\d+\)\s*(.+)$/,
+        /^\s{2,}[-•]\s*(.+)$/, // Indented bullets (subtopics treated as topics)
+        /^(Topic|Concept|Subtopic)\s*\d*\s*[:\-]?\s*(.+)$/i,
     ];
 
-    lines.forEach(line => {
+    for (const line of lines) {
         const trimmed = line.trim();
-        if (!trimmed || trimmed.length < 3) return;
+        if (!trimmed || trimmed.length < 2) continue;
 
         // Detect subject headers
-        let subjectMatch = null;
+        let subjectName: string | null = null;
         for (const pattern of subjectPatterns) {
             const match = trimmed.match(pattern);
             if (match) {
-                subjectMatch = match[2] || match[1] || match[0];
+                subjectName = (match[2] || match[1] || match[0]).trim();
                 break;
             }
         }
 
-        if (subjectMatch) {
-            if (currentSubject && currentSubject.topics.length > 0) {
-                structure.subjects.push(currentSubject);
-            }
-            currentSubject = {
-                name: subjectMatch.trim(),
-                topics: []
-            };
-            return;
+        if (subjectName) {
+            if (currentSubject) structure.subjects.push(currentSubject);
+            currentSubject = { name: subjectName, topics: [] };
+            continue;
         }
 
         // Detect topics
-        let topicMatch = null;
+        let topicName: string | null = null;
         for (const pattern of topicPatterns) {
             const match = trimmed.match(pattern);
             if (match) {
-                topicMatch = match[1];
+                topicName = (match[2] || match[1]).trim();
                 break;
             }
         }
 
-        if (topicMatch && currentSubject) {
+        if (topicName) {
+            // Auto-create a catch-all subject if none defined yet
+            if (!currentSubject) {
+                currentSubject = { name: 'General', topics: [] };
+            }
             currentSubject.topics.push({
-                name: topicMatch.trim(),
+                name: topicName,
                 subtopics: [],
-                sourceConfidence: 0.8
+                sourceConfidence: 0.75
             });
-        } else if (currentSubject && trimmed.length < 50 && !trimmed.includes('.') && currentSubject.topics.length > 0) {
-            // Potential subtopic or continuation
-            const lastTopic = currentSubject.topics[currentSubject.topics.length - 1];
-            lastTopic.subtopics.push(trimmed);
+        } else if (currentSubject && currentSubject.topics.length > 0 && trimmed.length < 80) {
+            // Treat as subtopic of the last topic
+            const last = currentSubject.topics[currentSubject.topics.length - 1];
+            last.subtopics.push(trimmed);
         }
-    });
-
-    if (currentSubject) {
-        structure.subjects.push(currentSubject);
     }
 
+    if (currentSubject) structure.subjects.push(currentSubject);
     return structure;
 }
 
@@ -1069,8 +1125,8 @@ export async function performForensicAnalysis(
         };
     }
 
-    // Stage 1: Canonicalization
-    const canonical = stage1_canonicalize(syllabusText, modelPaperFiles);
+    // Stage 1: Canonicalization (async — extracts real PDF text)
+    const canonical = await stage1_canonicalize(syllabusText, modelPaperFiles);
 
     // Stage 2: Structure Extraction
     const observedStructure = await stage2_extractStructure(canonical.syllabusTextChunks);
@@ -1118,6 +1174,14 @@ export async function performForensicAnalysis(
         limits,
         confidence
     });
+
+    // Stage 11: Advanced AI Intelligence Layer
+    // Feed the raw text and get advanced synthesis
+    const advancedInsights = await generateAdvancedInsights(syllabusText, canonical.paperTextChunks, examTruth);
+    if (advancedInsights) {
+        report.advancedInsights = advancedInsights;
+        report.analysisScope = 'advanced-forensics' as any;
+    }
 
     // FIX 5: Assert no downstream triggers at end
     assertNoDownstreamTriggers();

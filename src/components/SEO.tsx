@@ -11,8 +11,8 @@ interface SEOProps {
 
 export function SEO({
     title,
-    description = "Master any skill with LearnEng. AI-generated learning roadmaps, intelligent video recommendations, and structured paths from beginner to advanced.",
-    keywords = "LearnEng, AI learning, customized roadmap, coding, programming, self-taught",
+    description = "Master any skill with Core. AI-generated learning roadmaps, intelligent video recommendations, and structured paths from beginner to advanced.",
+    keywords = "core, AI learning, customized roadmap, coding, programming, self-taught",
     image = "https://rodemapx.online/og-image.jpg",
     url,
     type = "website"

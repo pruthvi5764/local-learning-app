@@ -20,7 +20,13 @@ export default function SquadPage() {
     if (!groupId) return null;
 
     return (
-        <div className="h-[100dvh] w-full flex flex-col overflow-hidden">
+        <div 
+            className="h-[100dvh] w-full flex flex-col overflow-hidden"
+            style={{ 
+                paddingTop: 'var(--safe-area-inset-top)',
+                paddingBottom: 'var(--safe-area-inset-bottom)'
+            }}
+        >
             <GroupChatView />
         </div>
     );

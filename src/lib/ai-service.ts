@@ -313,9 +313,10 @@ export async function generateWithFallback(
   const tryGemini = async () => {
     if (geminiKey) {
       // Ensure we don't pass a Llama/GPT model to Gemini
+      // Use 'gemini-1.5-flash-latest' for the best stability in v1/v1beta
       const safeModel = (preferredModel && preferredModel.includes('gemini'))
         ? preferredModel
-        : 'gemini-1.5-flash'; // Fallback to a stable Gemini model
+        : 'gemini-1.5-flash-latest'; 
 
       console.log(`✨ Attempting Gemini (${safeModel})...`);
       return await generateWithGemini(prompt, geminiKey, safeModel);
@@ -351,10 +352,17 @@ export async function generateWithFallback(
   // --- CASCADING EXECUTION ENGINE ---
   const attempts: (() => Promise<string>)[] = [];
   
-  if (preferredProvider === 'groq') attempts.push(tryGroq, tryOpenAI, tryGemini);
-  else if (preferredProvider === 'openai') attempts.push(tryOpenAI, tryGroq, tryGemini);
-  else if (preferredProvider === 'gemini') attempts.push(tryGemini, tryGroq, tryOpenAI);
-  else attempts.push(tryGroq, tryOpenAI, tryGemini); // Default to Groq first
+  if (preferredProvider === 'groq') {
+    attempts.push(tryGroq, tryOpenAI);
+    if (aiSettings.provider === 'gemini') attempts.push(tryGemini); // Only fallback if Gemini is explicitly in settings
+  } else if (preferredProvider === 'openai') {
+    attempts.push(tryOpenAI, tryGroq);
+    if (aiSettings.provider === 'gemini') attempts.push(tryGemini);
+  } else if (preferredProvider === 'gemini') {
+    attempts.push(tryGemini, tryGroq, tryOpenAI);
+  } else {
+    attempts.push(tryGroq, tryOpenAI); // Standard fallback without Gemini
+  }
 
   let lastError = null;
   for (const attempt of attempts) {
@@ -365,9 +373,12 @@ export async function generateWithFallback(
       if (e.message.includes('API key missing')) {
         continue; // Don't log spam for missing keys, just try next
       }
-      console.warn(`⚠️ Provider attempt failed: ${e.message}. Trying next...`);
-      toast.warning("Switching AI Provider", {
-        description: `Your primary provider failed (${e.message.substring(0, 50)}...). Attempting fallback...`
+      
+      const providerName = attempt === tryGroq ? 'Groq' : attempt === tryOpenAI ? 'OpenAI' : 'Gemini';
+      console.warn(`⚠️ ${providerName} attempt failed: ${e.message}.`);
+      
+      toast.warning(`${providerName} Failed`, {
+        description: `Falling back to next available provider...`
       });
     }
   }

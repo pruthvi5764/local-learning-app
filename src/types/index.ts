@@ -22,6 +22,37 @@ export interface QuizResult {
     type: string;
 }
 
+export interface StudySession {
+    id: string;
+    timestamp: number;
+    durationMinutes: number;
+    subtopicId: string;
+}
+
+export interface AIMetrics {
+    realVelocity: number; // minutes per 1% progress
+    predictedFinishDate: number; // timestamp
+    estimatedRemainingMinutes: number; // Dynamic ETA in minutes
+    confidenceScore: number; // 0-100
+    bottlenecks: string[];
+    insight: string;
+    efficiencyIndex: number;
+    progressSegments: {
+        completed: number;
+        inProgress: number;
+        remaining: number;
+    };
+    lastUpdated: number;
+}
+
+export interface MasteryData {
+    score: number; // 0-100 based on quiz/time
+    retention: number; // 0-100 based on forgetting curve
+    lastReviewDate: number;
+    reviewCount: number;
+    strength: 'weak' | 'stable' | 'mastered';
+}
+
 export interface Topic {
     id: string;
     title: string;
@@ -32,9 +63,17 @@ export interface Topic {
     estimatedTime?: string; // e.g., "2 hours"
     prerequisites?: string[];
     totalTimeSpent?: number;
+    timeSpent?: number; // Minutes spent in current phase/total
     createdAt?: number;
     lastAccessedAt?: number;
     mode?: 'concise' | 'deep';
+    mastery?: MasteryData;
+}
+
+export interface ProgressSegments {
+    completed: number; // 0-100
+    inProgress: number; // 0-100
+    remaining: number; // 0-100
 }
 
 export interface Category {
@@ -46,9 +85,17 @@ export interface Category {
     motivationalQuote?: string;
     totalTimeSpent?: number;
     projectedFinishDate?: string;
+    targetDate?: number; // Target completion timestamp
+    dailyGoalMinutes?: number; // User's study commitment
+    scheduleStatus?: 'healthy' | 'at-risk' | 'delayed';
+    priority?: 'low' | 'medium' | 'high';
     level?: 'beginner' | 'intermediate' | 'advanced';
     lastAccessedAt?: number;
     imageUrl?: string;
+    aiMetrics?: AIMetrics;
+    progressSegments?: ProgressSegments;
+    efficiencyIndex?: number; // (Estimated / Actual) * 100
+    studySessions?: StudySession[];
 }
 
 export interface LessonContent {
@@ -184,7 +231,7 @@ export type UserIntent = 'STRICT' | 'SUPPORTIVE' | 'BALANCED';
 
 export interface LoverNotification {
     id: string;
-    type: 'HEALTH' | 'SLEEP' | 'STUDY' | 'AFFECTION' | 'SYSTEM' | 'MISSED_CALL' | 'PHOTO' | 'VOICE' | 'TEXT';
+    type: 'HEALTH' | 'SLEEP' | 'STUDY' | 'AFFECTION' | 'SYSTEM' | 'MISSED_CALL' | 'PHOTO' | 'VOICE' | 'TEXT' | 'MORNING' | 'STREAK_RISK' | 'EXAM_URGENT';
     title: string;
     message: string;
     date: number;

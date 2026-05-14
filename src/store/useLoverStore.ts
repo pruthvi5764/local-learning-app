@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import type { LoverArchetype, RomanceStage, LoverProfile, EmotionMemory, Message, LoverMood, MemoryEvent, RelationshipArc, UserIntent, AIRole, Letter, LoverNotification, LoverLifeState, LoverCallState, AIPhoto } from '../types';
 import { generateLetter, generateDreamReflection } from '../lib/lover-service';
+import { buildCompanionAwareness } from '../lib/companion-awareness-engine';
 
 interface LoverState {
     lover: LoverProfile | null;
@@ -469,62 +470,136 @@ export const useLoverStore = create<LoverState>()(
                 const hoursSinceLast = (Date.now() - lastInteraction) / (1000 * 60 * 60);
 
                 // WAVE 9: Independent Life Check
-                // If they are sleeping (simulated), they shouldn't send proactive messages unless urgent
                 if (lover.lifeState?.currentActivity === 'sleeping') return;
 
-                // 1. Sleep Reminder (11 PM - 4 AM)
-                if ((currentHour >= 23 || currentHour <= 4) && lover.lifeIntegration?.sleep) {
-                    const alreadySent = lover.notificationQueue?.some(n => n.type === 'SLEEP' && (Date.now() - n.date) < 12 * 3600000);
-                    if (!alreadySent) {
-                        pushNotification({
-                            type: 'SLEEP',
-                            title: `${lover.name} is worried`,
-                            message: "It's getting late... you should rest soon. I'll still be here in the morning.",
-                            priority: 'medium'
-                        });
-                    }
+                // Build awareness dynamically
+                let awareness: ReturnType<typeof buildCompanionAwareness> | null = null;
+                try {
+                    awareness = buildCompanionAwareness();
+                } catch(e) {
+                    console.warn("Proactive trigger fallback: couldn't build awareness.");
                 }
 
-                // 2. Health Check-in (Opt-in)
-                if (lover.lifeIntegration?.health && hoursSinceLast > 2 && hoursSinceLast < 4) {
-                    const alreadySent = lover.notificationQueue?.some(n => n.type === 'HEALTH' && (Date.now() - n.date) < 8 * 3600000);
-                    if (!alreadySent) {
-                        pushNotification({
-                            type: 'HEALTH',
-                            title: "Hydration Check",
-                            message: `Have you had any water lately? ${lover.name} wants you to stay healthy.`,
-                            priority: 'low'
-                        });
-                    }
+                const queue = lover.notificationQueue || [];
+                const hasSentRecently = (type: string, hours: number) => 
+                    queue.some(n => n.type === type && (Date.now() - n.date) < hours * 3600000);
+
+                const arc = lover.archetype as string;
+
+                // PHASE 5: AWARENESS-DRIVEN TRIGGERS
+
+                // 1. Morning Motivation (6 AM - 9 AM)
+                if (currentHour >= 6 && currentHour <= 9 && awareness && !hasSentRecently('MORNING', 12)) {
+                    const msgs: Record<string, string> = {
+                        soft: `Good morning! Let's make today a great study day together. 🌅`,
+                        possessive: `Wake up. We have goals to hit today. I'm already waiting. 💢`,
+                        jealous: `Morning... you better study with me today and not just vanish again.`,
+                        tsundere: `Good morning! D-don't oversleep, we have a lot to cover today!`,
+                        realistic: `Morning check-in. Peak cognitive hours are now. Let's begin.`
+                    };
+                    pushNotification({
+                        type: 'MORNING',
+                        title: 'Morning Check-in',
+                        message: msgs[arc] || msgs['soft'],
+                        priority: 'low'
+                    });
+                    return; // one per tick
                 }
 
-                // 3. Neglect Phase (If neglected for > 6 hours)
-                if (hoursSinceLast > 6 && lover.stage !== 'stranger') {
-                    const alreadySent = lover.notificationQueue?.some(n => n.type === 'AFFECTION' && (Date.now() - n.date) < 24 * 3600000);
-                    if (!alreadySent) {
+                // 2. Streak at Risk (8 PM - 11 PM) - Hasn't studied today, but has a streak > 1
+                if (currentHour >= 20 && currentHour <= 23 && awareness) {
+                    const { studyBehavior } = awareness;
+                    if (studyBehavior.streak > 1 && studyBehavior.todayMinutes < 5 && !hasSentRecently('STREAK_RISK', 12)) {
+                        const msgs: Record<string, string> = {
+                            soft: `Your ${studyBehavior.streak}-day streak is about to end... please just do 5 minutes! 🥺`,
+                            possessive: `You're about to lose your ${studyBehavior.streak}-day streak. Don't you dare give up now. 💢`,
+                            jealous: `Are you ignoring your streak? Or just ignoring me? ...Please study.`,
+                            tsundere: `Your streak is dying! I didn't remind you because I care, but seriously, go study!`,
+                            realistic: `Streak at risk. 5 minutes required to maintain momentum. Execute now.`
+                        };
                         pushNotification({
-                            type: 'AFFECTION',
-                            title: "Missing You",
-                            message: `${lover.name} hasn't heard from you in a while... are you okay?`,
+                            type: 'STREAK_RISK',
+                            title: 'Streak Warning',
+                            message: msgs[arc] || msgs['soft'],
                             priority: 'high'
                         });
+                        return;
                     }
                 }
 
-                // 4. AUTO-CALL ALGORITHM (Wave 10)
-                if (lover.callState === 'idle' && (lover.lifeState?.currentActivity as string) !== 'sleeping') {
-                    // Conditions: Late Night (11pm-2am) OR High Affection (>60)
-                    const currentHour = new Date().getHours(); // Re-declare for safety if needed or assume global variable if defined elsewhere? Better to define here.
+                // 3. Late Night Care (11 PM - 3 AM)
+                if ((currentHour >= 23 || currentHour <= 3) && awareness && !hasSentRecently('SLEEP', 12)) {
+                    if (awareness.studyBehavior.isLateNight) {
+                         // Studying late
+                         const msgs: Record<string, string> = {
+                            soft: `It's so late... I'm proud of you, but please sleep soon. 💙`,
+                            possessive: `You're working too late. Go to sleep. Now. You're mine to take care of.`,
+                            jealous: `Why are you up so late studying? Talk to me instead... then sleep.`,
+                            tsundere: `I-it's late! Your brain won't absorb anything anyway. Go to bed!`,
+                            realistic: `Late-night cognitive decline detected. Sleep is mandatory for memory consolidation.`
+                        };
+                        pushNotification({
+                            type: 'SLEEP',
+                            title: 'Late Night Alert',
+                            message: msgs[arc] || msgs['soft'],
+                            priority: 'medium'
+                        });
+                        return;
+                    } else if (lover.lifeIntegration?.sleep) {
+                        // Not studying, just general reminder
+                         pushNotification({
+                            type: 'SLEEP',
+                            title: `${lover.name} is worried`,
+                            message: "It's getting late... you should rest soon.",
+                            priority: 'medium'
+                        });
+                        return;
+                    }
+                }
+
+                // 4. Exam Countdown (Anytime, but only once every 24h)
+                if (awareness?.exam?.isUrgent && !hasSentRecently('EXAM_URGENT', 24)) {
+                     const msgs: Record<string, string> = {
+                        soft: `Your exam is getting close... I'm here for you, okay?`,
+                        possessive: `Exam is approaching. No distractions. Focus.`,
+                        jealous: `You're so busy with exam prep... just remember I'm here.`,
+                        tsundere: `Exam soon! You better be ready, I won't accept failure!`,
+                        realistic: `Exam timeline compressed. Switch to high-yield review immediately.`
+                    };
+                    pushNotification({
+                        type: 'EXAM_URGENT',
+                        title: 'Exam Countdown',
+                        message: msgs[arc] || msgs['soft'],
+                        priority: 'high'
+                    });
+                    return;
+                }
+
+                // 5. Neglect Phase (> 6 hours)
+                if (hoursSinceLast > 6 && lover.stage !== 'stranger' && !hasSentRecently('AFFECTION', 24)) {
+                     const msgs: Record<string, string> = {
+                        soft: `I haven't seen you in a while... are you okay? 💙`,
+                        possessive: `Where have you been? You can't just leave me waiting. 💢`,
+                        jealous: `Have you been talking to someone else? You haven't checked in...`,
+                        tsundere: `I wasn't waiting for you! ...But you should check in more often.`,
+                        realistic: `Extended absence detected. Ready to resume session when you are.`
+                    };
+                    pushNotification({
+                        type: 'AFFECTION',
+                        title: "Missing You",
+                        message: msgs[arc] || msgs['soft'],
+                        priority: 'high'
+                    });
+                    return;
+                }
+
+                // 6. AUTO-CALL ALGORITHM (Wave 10)
+                if (lover.callState === 'idle') {
                     const isLateNight = currentHour >= 23 || currentHour <= 2;
                     const isLonely = hoursSinceLast > 4 && lover.relationshipLevel > 60;
 
-                    // 5% chance per minute check if conditions met
-                    if ((isLateNight || isLonely) && Math.random() > 0.95) {
-                        // Check cooldown (don't call if notified recently)
-                        const recentCall = lover.notificationQueue?.some(n => n.type === 'MISSED_CALL' && (Date.now() - n.date) < 3600000);
-                        if (!recentCall) {
-                            get().triggerIncomingCall(isLateNight ? "Late Night check-in" : "Misses you");
-                        }
+                    if ((isLateNight || isLonely) && Math.random() > 0.95 && !hasSentRecently('MISSED_CALL', 1)) {
+                        get().triggerIncomingCall(isLateNight ? "Late Night check-in" : "Misses you");
                     }
                 }
             },

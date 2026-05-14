@@ -1,6 +1,10 @@
 import { useParams, Link } from "react-router-dom";
 import { useAppStore } from "@/store/useAppStore";
-import { ArrowLeft, Clock, CheckCircle2, Download, Loader2 } from "lucide-react";
+import { ArrowLeft, Clock, CheckCircle2, Download, Loader2, Sparkles, TrendingUp, AlertCircle } from "lucide-react";
+import { SegmentedProgressBar } from "@/components/ui/segmented-progress-bar";
+import { StudyTrendChart } from "@/components/ui/StudyTrendChart";
+import { TimeDistributionChart } from "@/components/ui/TimeDistributionChart";
+import { DynamicRoadmapImage } from "@/components/ui/dynamic-roadmap-image";
 import { cn } from "@/lib/utils";
 import { SEO } from "@/components/SEO";
 import { useState, useRef } from "react";
@@ -20,6 +24,16 @@ export default function CategoryView() {
     const [isGeneratingPDF, setIsGeneratingPDF] = useState(false);
     const [pdfProgress, setPdfProgress] = useState("");
     const pdfContainerRef = useRef<HTMLDivElement>(null);
+    const [expandedModules, setExpandedModules] = useState<Set<string>>(new Set());
+
+    const toggleModule = (moduleId: string) => {
+        setExpandedModules(prev => {
+            const next = new Set(prev);
+            if (next.has(moduleId)) next.delete(moduleId);
+            else next.add(moduleId);
+            return next;
+        });
+    };
 
     if (!category) return <div className="p-8 text-center text-slate-500">Category not found</div>;
 
@@ -105,7 +119,10 @@ export default function CategoryView() {
     };
 
     return (
-        <div className="min-h-screen bg-[#000000] text-white p-4 md:p-8">
+        <div 
+            className="min-h-screen bg-[#000000] text-white p-4 md:p-8"
+            style={{ paddingTop: 'calc(1rem + var(--safe-area-inset-top))' }}
+        >
             <div className="space-y-8 animate-in fade-in duration-500 max-w-5xl mx-auto">
                 <SEO title={category.title} />
 
@@ -113,13 +130,11 @@ export default function CategoryView() {
                 <div className="relative overflow-hidden rounded-[2.5rem] p-8 md:p-12 mb-8 group min-h-[300px] flex flex-col justify-end">
                     {/* Background Image */}
                     <div className="absolute inset-0 z-0">
-                        <img
-                            src={category.imageUrl || `https://image.pollinations.ai/prompt/${encodeURIComponent(category.title)}%20minimal%20abstract%20technology%20wallpaper%20dark%20theme%20quality%204k?width=1200&height=600&nologo=true`}
+                        <DynamicRoadmapImage 
+                            src={category.imageUrl}
                             alt={category.title}
-                            className="w-full h-full object-cover transition-transform duration-1000 group-hover:scale-105"
+                            className="w-full h-full transition-transform duration-1000 group-hover:scale-105"
                         />
-                        <div className="absolute inset-0 bg-gradient-to-t from-[#020617] via-[#020617]/80 to-transparent" />
-                        <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" />
                     </div>
 
                     {/* Content */}
@@ -143,22 +158,96 @@ export default function CategoryView() {
                                     <span className="flex items-center gap-1.5 text-white/60 text-xs font-mono bg-black/20 px-3 py-1 rounded-full backdrop-blur-md border border-white/5">
                                         <Clock className="h-3 w-3" />
                                         {Math.floor((category.totalTimeSpent || 0) / 60)}h {(category.totalTimeSpent || 0) % 60}m Learned
+                                        {category.aiMetrics?.estimatedRemainingMinutes !== undefined && (
+                                            <>
+                                                <span className="mx-1 opacity-50">|</span>
+                                                <span className="text-orange-400">
+                                                    ETA: {Math.floor(category.aiMetrics.estimatedRemainingMinutes / 60)}h {category.aiMetrics.estimatedRemainingMinutes % 60}m
+                                                </span>
+                                            </>
+                                        )}
                                     </span>
                                 </div>
                             </div>
 
                             {/* Progress Bar Visual */}
-                            <div className="space-y-2">
-                                <div className="flex justify-between text-xs font-bold text-white/80 uppercase tracking-widest">
-                                    <span>Course Progress</span>
-                                    <span>{category.totalProgress || 0}%</span>
+                            <div className="space-y-3 pt-2">
+                                <div className="flex justify-between items-end">
+                                    <div className="flex flex-col">
+                                        <span className="text-[10px] font-black text-white/50 uppercase tracking-[0.2em] leading-none mb-1.5">Interactive Roadmap Progress</span>
+                                        {category.aiMetrics && (
+                                            <div className="flex items-center gap-4 mt-2">
+                                                <div className="flex items-center gap-1.5">
+                                                    <TrendingUp className="h-3 w-3 text-indigo-400" />
+                                                    <span className="text-[9px] font-black text-indigo-400/80 uppercase tracking-widest">
+                                                        {(category.aiMetrics.efficiencyIndex / 100).toFixed(1)}x Learning Velocity
+                                                    </span>
+                                                </div>
+                                                <div className="flex items-center gap-1.5">
+                                                    <span className={cn(
+                                                        "text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded-sm border",
+                                                        category.scheduleStatus === 'healthy' ? "text-green-400 border-green-500/20 bg-green-500/10" :
+                                                        category.scheduleStatus === 'at-risk' ? "text-yellow-400 border-yellow-500/20 bg-yellow-500/10" :
+                                                        "text-red-400 border-red-500/20 bg-red-500/10"
+                                                    )}>
+                                                        {category.scheduleStatus || 'healthy'} PACING
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
+                                    <div className="flex flex-col items-end">
+                                        <span className="text-3xl font-black text-white tracking-tighter leading-none">{category.totalProgress || 0}%</span>
+                                        <span className="text-[8px] font-black text-white/30 uppercase tracking-tighter">Total Mastery</span>
+                                    </div>
                                 </div>
-                                <div className="h-2 w-full md:w-96 bg-white/10 rounded-full overflow-hidden backdrop-blur-md border border-white/5">
-                                    <div
-                                        className="h-full bg-gradient-to-r from-indigo-500 to-purple-500 rounded-full shadow-[0_0_20px_rgba(99,102,241,0.5)]"
-                                        style={{ width: `${category.totalProgress || 0}%` }}
+                                <SegmentedProgressBar 
+                                    completed={category.aiMetrics?.progressSegments.completed || category.totalProgress || 0}
+                                    inProgress={category.aiMetrics?.progressSegments.inProgress || 0}
+                                    height="h-2.5"
+                                    className="md:w-full border border-white/5 shadow-2xl"
+                                />
+
+                                {category.scheduleStatus && category.scheduleStatus !== 'healthy' && (
+                                    <div className={cn(
+                                        "mt-4 p-4 rounded-2xl border animate-pulse flex items-start gap-3",
+                                        category.scheduleStatus === 'at-risk' ? "bg-orange-500/10 border-orange-500/20 text-orange-400" : "bg-rose-500/10 border-rose-500/20 text-rose-400"
+                                    )}>
+                                        <AlertCircle className="h-5 w-5 mt-0.5" />
+                                        <div className="flex flex-col gap-1.5">
+                                            <span className="text-[10px] font-black uppercase tracking-widest leading-none">Velocity Critical Warning</span>
+                                            <span className="text-xs font-bold leading-tight">
+                                                {category.scheduleStatus === 'at-risk' 
+                                                    ? "Study pacing is slowing down. Target velocity is falling behind schedule." 
+                                                    : "Critical schedule delay. AI projects a missed deadline at current velocity."}
+                                            </span>
+                                            {category.aiMetrics?.bottlenecks && category.aiMetrics.bottlenecks.length > 0 && (
+                                                <div className="pt-2 border-t border-white/5 mt-1">
+                                                    <span className="text-[8px] font-black uppercase tracking-tighter opacity-60">Primary Bottlenecks:</span>
+                                                    <div className="flex flex-wrap gap-1 mt-1">
+                                                        {category.aiMetrics.bottlenecks.map((b, i) => (
+                                                            <span key={i} className="text-[9px] font-bold bg-white/5 px-2 py-0.5 rounded-sm">
+                                                                {b}
+                                                            </span>
+                                                        ))}
+                                                    </div>
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+                                )}
+
+                                {category.studySessions && category.studySessions.length > 0 && (
+                                    <StudyTrendChart 
+                                        sessions={category.studySessions} 
+                                        className="mt-10 pt-8 border-t border-white/5"
                                     />
-                                </div>
+                                )}
+
+                                <TimeDistributionChart 
+                                    category={category} 
+                                    className="mt-10 pt-8 border-t border-white/5"
+                                />
                             </div>
                         </div>
 
@@ -211,17 +300,45 @@ export default function CategoryView() {
                                     </div>
 
                                     <div className="mb-6">
-                                        <h2 className="text-xl font-bold text-white mb-2 leading-tight">
-                                            {topic.title}
-                                        </h2>
-                                        <p className="text-slate-400 text-xs leading-relaxed line-clamp-2">
+                                        <div className="flex justify-between items-start mb-2">
+                                            <h2 className="text-xl font-bold text-white leading-tight flex-1">
+                                                {topic.title}
+                                            </h2>
+                                            <div className="flex flex-col items-end shrink-0">
+                                                <div className="flex items-center gap-1.5 text-indigo-400 font-bold">
+                                                    <Clock className="h-3 w-3" />
+                                                    <span className="text-sm font-black tracking-tighter">{topic.totalTimeSpent || 0}m</span>
+                                                </div>
+                                                <span className="text-[8px] text-slate-500 uppercase font-black tracking-widest">Invested</span>
+                                            </div>
+                                        </div>
+                                        <p className="text-slate-400 text-[11px] leading-relaxed line-clamp-2 mb-4">
                                             {topic.description || "Master the core concepts and fundamental principles."}
                                         </p>
+
+                                        {/* TOPIC LEVEL PROGRESS SEGMENTS */}
+                                        <div className="space-y-1.5">
+                                            <div className="flex justify-between items-center text-[8px] font-black uppercase tracking-widest text-slate-500">
+                                                <div className="flex items-center gap-2">
+                                                    <span>Mastery Depth</span>
+                                                    {topic.mastery && (
+                                                        <span className="text-indigo-400/80">{(topic.mastery.score || 0)}% score</span>
+                                                    )}
+                                                </div>
+                                                <span className="text-white/60">{topic.progress}%</span>
+                                            </div>
+                                            <SegmentedProgressBar 
+                                                completed={topic.progress === 100 ? 100 : (topic.progress > 0 ? topic.progress * 0.8 : 0)} // Mocking segments for topics if logic doesn't exist yet
+                                                inProgress={topic.progress < 100 && topic.progress > 0 ? 20 : 0}
+                                                height="h-1"
+                                                className="bg-white/5 opacity-80"
+                                            />
+                                        </div>
                                     </div>
 
                                     {/* Lesson List Preview */}
                                     <div className="space-y-3">
-                                        {topic.subtopics?.slice(0, 3).map((sub) => (
+                                        {(expandedModules.has(topic.id) ? topic.subtopics : topic.subtopics?.slice(0, 3)).map((sub) => (
                                             <Link
                                                 key={sub.id}
                                                 to={`/category/${categoryId}/topic/${topic.id}/lesson/${sub.id}`}
@@ -230,7 +347,7 @@ export default function CategoryView() {
                                                 <div className="flex items-center gap-3 p-2 -mx-2 rounded-xl hover:bg-white/5 transition-colors group/link">
                                                     <div className={cn(
                                                         "h-1.5 w-1.5 rounded-full shrink-0",
-                                                        sub.isCompleted ? "bg-green-500" : "bg-white/20 group-hover/link:bg-indigo-400"
+                                                        sub.isCompleted ? "bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.4)]" : "bg-white/20 group-hover/link:bg-indigo-400"
                                                     )} />
                                                     <span className={cn(
                                                         "text-sm font-medium truncate flex-1 transition-colors",
@@ -241,10 +358,14 @@ export default function CategoryView() {
                                                 </div>
                                             </Link>
                                         ))}
+                                        
                                         {topic.subtopics && topic.subtopics.length > 3 && (
-                                            <div className="text-xs text-center text-white/30 pt-2 font-medium">
-                                                + {topic.subtopics.length - 3} more lessons
-                                            </div>
+                                            <button 
+                                                onClick={() => toggleModule(topic.id)}
+                                                className="w-full py-2 bg-white/5 hover:bg-white/10 rounded-xl text-[10px] font-black uppercase tracking-widest text-indigo-400/70 hover:text-indigo-400 transition-all border border-white/5 mt-2"
+                                            >
+                                                {expandedModules.has(topic.id) ? "Show Less" : `View all ${topic.subtopics.length} Lessons`}
+                                            </button>
                                         )}
                                     </div>
                                 </div>

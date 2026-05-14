@@ -1,12 +1,24 @@
-import js from '@eslint/js'
 import globals from 'globals'
-import reactHooks from 'eslint-plugin-react-hooks'
-import reactRefresh from 'eslint-plugin-react-refresh'
 import tseslint from 'typescript-eslint'
 import { defineConfig } from 'eslint/config'
 
 export default defineConfig([
-  { ignores: ['dist'] },
+  {
+    ignores: [
+      'dist',
+      'node_modules',
+      'android/app/build',
+      'android/app/src/main/assets',
+      'android/build',
+      'android/.gradle',
+      '**/assets/public/assets',
+      'fix-*.js',
+      'test-*.js',
+      'test-*.cjs',
+      '**/*.apk',
+      '**/*.tsbuildinfo'
+    ]
+  },
   ...tseslint.configs.recommended,
   {
     files: ['**/*.{ts,tsx}'],

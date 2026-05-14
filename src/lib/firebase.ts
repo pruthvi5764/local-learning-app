@@ -1,6 +1,16 @@
 
 import { initializeApp } from "firebase/app";
-import { getAuth } from "firebase/auth";
+import { 
+    getAuth, 
+    indexedDBLocalPersistence, 
+    setPersistence,
+    sendSignInLinkToEmail,
+    isSignInWithEmailLink,
+    signInWithEmailLink,
+    signInWithEmailAndPassword,
+    createUserWithEmailAndPassword,
+    sendPasswordResetEmail
+} from "firebase/auth";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from "firebase/firestore";
 import { Capacitor } from "@capacitor/core";
 
@@ -15,6 +25,19 @@ const firebaseConfig = {
 
 const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
+export { 
+    sendSignInLinkToEmail, 
+    isSignInWithEmailLink, 
+    signInWithEmailLink,
+    signInWithEmailAndPassword,
+    createUserWithEmailAndPassword,
+    sendPasswordResetEmail
+};
+
+// Enable indexedDB persistence specifically for better mobile/Capacitor reliability
+setPersistence(auth, indexedDBLocalPersistence).catch(err => {
+    console.error("Auth Persistence Error:", err);
+});
 
 const isNative = Capacitor.isNativePlatform(); // true on Android / iOS
 

@@ -119,61 +119,113 @@ export function CoachingPlanViewer({
                     <section>
                         <h3 className="text-lg font-semibold text-gray-900 mb-4">Preparation Phases</h3>
                         <div className="space-y-4">
-                            {plan.phases.map((phase, index) => (
-                                <div key={phase.phaseNumber} className="border border-gray-200 rounded-lg p-4">
-                                    <div className="flex items-start justify-between mb-3">
-                                        <div>
-                                            <div className="text-sm font-semibold text-gray-900">
-                                                Phase {phase.phaseNumber}: {phase.phaseName}
-                                            </div>
-                                            <div className="text-xs text-gray-600 mt-1">
-                                                {phase.durationWeeks} week{phase.durationWeeks > 1 ? 's' : ''} • {
-                                                    new Date(phase.startDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-                                                } - {
-                                                    new Date(phase.endDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-                                                }
-                                            </div>
-                                        </div>
-                                    </div>
+                            {plan.phases.map((phase) => {
+                                const phaseColors: Record<number, { border: string; badge: string; dot: string }> = {
+                                    1: { border: 'border-blue-200',   badge: 'bg-blue-100 text-blue-800',   dot: 'bg-blue-500' },
+                                    2: { border: 'border-indigo-200', badge: 'bg-indigo-100 text-indigo-800', dot: 'bg-indigo-500' },
+                                    3: { border: 'border-violet-200', badge: 'bg-violet-100 text-violet-800', dot: 'bg-violet-500' },
+                                    4: { border: 'border-emerald-200',badge: 'bg-emerald-100 text-emerald-800',dot:'bg-emerald-500' },
+                                    5: { border: 'border-amber-200',  badge: 'bg-amber-100 text-amber-800',  dot: 'bg-amber-500' },
+                                };
+                                const c = phaseColors[phase.phaseNumber];
+                                const hasTopics = phase.allocatedTopics && phase.allocatedTopics.length > 0;
 
-                                    <div className="space-y-2 text-sm">
-                                        <div>
-                                            <span className="font-medium text-gray-700">Intent:</span>{' '}
-                                            <span className="text-gray-600">{phase.intent}</span>
-                                        </div>
-                                        <div>
-                                            <span className="font-medium text-gray-700">Not for:</span>{' '}
-                                            <span className="text-gray-600">{phase.notFor}</span>
-                                        </div>
-                                        <div>
-                                            <span className="font-medium text-gray-700">Focus:</span>{' '}
-                                            <span className="text-gray-600">{phase.focusDescription}</span>
+                                return (
+                                    <div key={phase.phaseNumber} className={`border-2 ${c.border} rounded-xl p-4`}>
+                                        {/* Phase Header */}
+                                        <div className="flex items-start justify-between mb-3">
+                                            <div>
+                                                <div className="flex items-center gap-2 mb-1">
+                                                    <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${c.badge}`}>
+                                                        Phase {phase.phaseNumber}
+                                                    </span>
+                                                    <span className="text-sm font-semibold text-gray-900">{phase.phaseName}</span>
+                                                </div>
+                                                <div className="text-xs text-gray-500">
+                                                    {phase.durationWeeks} week{phase.durationWeeks > 1 ? 's' : ''} •{' '}
+                                                    {new Date(phase.startDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                                                    {' '}–{' '}
+                                                    {new Date(phase.endDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                                                </div>
+                                            </div>
+                                            {hasTopics && (
+                                                <span className="text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded-full shrink-0">
+                                                    {phase.allocatedTopics!.length} topics
+                                                </span>
+                                            )}
                                         </div>
 
+                                        {/* Phase Details */}
+                                        <div className="space-y-1.5 text-sm mb-3">
+                                            <div>
+                                                <span className="font-medium text-gray-700">Intent: </span>
+                                                <span className="text-gray-600">{phase.intent}</span>
+                                            </div>
+                                            <div>
+                                                <span className="font-medium text-gray-700">Not for: </span>
+                                                <span className="text-gray-600">{phase.notFor}</span>
+                                            </div>
+                                            <div>
+                                                <span className="font-medium text-gray-700">Focus: </span>
+                                                <span className="text-gray-600">{phase.focusDescription}</span>
+                                            </div>
+                                        </div>
+
+                                        {/* Forensic Topic Allocation */}
+                                        {hasTopics && (
+                                            <div className="mt-3 pt-3 border-t border-dashed border-gray-200">
+                                                <div className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
+                                                    📋 Forensically Allocated Topics
+                                                </div>
+                                                <div className="flex flex-wrap gap-1.5">
+                                                    {phase.allocatedTopics!.slice(0, 12).map((t, i) => (
+                                                        <div
+                                                            key={i}
+                                                            title={`${t.subjectName} | Evidence: ${t.evidenceScore} appearances\n${t.allocationReason}`}
+                                                            className="flex items-center gap-1.5 text-xs bg-white border border-gray-200 rounded-full px-2.5 py-1 hover:shadow-sm transition-shadow cursor-default"
+                                                        >
+                                                            <span
+                                                                className={`w-1.5 h-1.5 rounded-full shrink-0 ${c.dot}`}
+                                                                style={{ opacity: Math.max(0.3, t.evidenceScore > 0 ? 1 : 0.3) }}
+                                                            />
+                                                            <span className="text-gray-700 truncate max-w-[140px]">{t.topicName}</span>
+                                                            {t.evidenceScore > 0 && (
+                                                                <span className="text-gray-400 shrink-0">{t.evidenceScore}</span>
+                                                            )}
+                                                        </div>
+                                                    ))}
+                                                    {phase.allocatedTopics!.length > 12 && (
+                                                        <div className="flex items-center text-xs text-gray-400 px-2 py-1">
+                                                            +{phase.allocatedTopics!.length - 12} more
+                                                        </div>
+                                                    )}
+                                                </div>
+                                                <div className="text-xs text-gray-400 mt-2">
+                                                    {phase.allocatedTopics![0]?.allocationReason}
+                                                </div>
+                                            </div>
+                                        )}
+
+                                        {/* Constraints + Success */}
                                         {phase.constraints.length > 0 && (
-                                            <div className="mt-3 pt-3 border-t border-gray-100">
-                                                <div className="text-xs font-medium text-gray-700 mb-2">What not to worry about:</div>
-                                                <ul className="text-xs text-gray-600 space-y-1">
-                                                    {phase.constraints.map((constraint, i) => (
-                                                        <li key={i}>• {constraint}</li>
-                                                    ))}
+                                            <div className="mt-3 pt-3 border-t border-dashed border-gray-200">
+                                                <div className="text-xs font-medium text-gray-700 mb-1">What not to worry about:</div>
+                                                <ul className="text-xs text-gray-500 space-y-0.5">
+                                                    {phase.constraints.map((c, i) => <li key={i}>• {c}</li>)}
                                                 </ul>
                                             </div>
                                         )}
-
                                         {phase.successCriteria.length > 0 && (
-                                            <div className="mt-3 pt-3 border-t border-gray-100">
-                                                <div className="text-xs font-medium text-gray-700 mb-2">Success feels like:</div>
-                                                <ul className="text-xs text-gray-600 space-y-1">
-                                                    {phase.successCriteria.map((criteria, i) => (
-                                                        <li key={i}>• {criteria}</li>
-                                                    ))}
+                                            <div className="mt-2">
+                                                <div className="text-xs font-medium text-gray-700 mb-1">Success feels like:</div>
+                                                <ul className="text-xs text-gray-500 space-y-0.5">
+                                                    {phase.successCriteria.map((s, i) => <li key={i}>✓ {s}</li>)}
                                                 </ul>
                                             </div>
                                         )}
                                     </div>
-                                </div>
-                            ))}
+                                );
+                            })}
                         </div>
                     </section>
 

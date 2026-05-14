@@ -19,7 +19,10 @@ export default function GroupHub() {
     // Main Hub Landing Page
     if (viewMode === 'hub') {
         return (
-            <div className="w-full h-[800px] rounded-3xl md:h-[600px] flex flex-col items-center justify-center p-6 relative overflow-hidden bg-slate-950 border border-white/10 shadow-2xl">
+            <div 
+                className="w-full h-[800px] rounded-3xl md:h-[600px] flex flex-col items-center justify-center px-6 relative overflow-hidden bg-slate-950 border border-white/10 shadow-2xl"
+                style={{ paddingTop: 'calc(1.5rem + var(--safe-area-inset-top))' }}
+            >
                 <SEO title="Nexus Hub | Groups & Squads" description="Find your squad or join a study group in the Nexus Hub." />
                 {/* Premium Background FX */}
                 <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,_var(--tw-gradient-stops))] from-indigo-900/20 via-slate-950 to-slate-950 -z-10" />
@@ -98,7 +101,13 @@ export default function GroupHub() {
         <div className="flex flex-col w-full min-h-[600px] bg-transparent">
             <SEO title={viewMode === 'squads' ? "Squads - Project Finder" : "Study Groups"} />
             {/* Header */}
-            <div className="sticky top-0 z-40 bg-background/80 backdrop-blur-md border-b flex items-center justify-between p-4 px-6 animate-in slide-in-from-top-2">
+            <div 
+                className="sticky top-0 z-40 bg-background/80 backdrop-blur-md border-b flex items-center justify-between px-6 animate-in slide-in-from-top-2"
+                style={{ 
+                    paddingTop: 'calc(1rem + var(--safe-area-inset-top))',
+                    paddingBottom: '1rem'
+                }}
+            >
                 <Button variant="ghost" className="gap-2 text-muted-foreground hover:text-foreground" onClick={() => setViewMode('hub')}>
                     <ArrowLeft className="h-4 w-4" /> Back to Nexus
                 </Button>

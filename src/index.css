@@ -4,7 +4,8 @@
 @tailwind components;
 @tailwind utilities;
 
-html {
+html, body {
+    background-color: #000 !important;
     scroll-behavior: smooth;
 }
 
@@ -68,6 +69,8 @@ html {
         --ring: 221.2 83.2% 53.3%;
 
         --radius: 1.25rem;
+        --safe-area-inset-top: env(safe-area-inset-top, 0px);
+        --safe-area-inset-bottom: env(safe-area-inset-bottom, 0px);
     }
 
     .dark {
@@ -98,6 +101,8 @@ html {
         --border: 217.2 32.6% 17.5%;
         --input: 217.2 32.6% 17.5%;
         --ring: 224.3 76.3% 48%;
+        --safe-area-inset-top: env(safe-area-inset-top, 0px);
+        --safe-area-inset-bottom: env(safe-area-inset-bottom, 0px);
     }
 }
 

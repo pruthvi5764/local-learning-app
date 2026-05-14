@@ -36,7 +36,10 @@ export const Profile = () => {
     return (
         <div className="p-0 md:p-8 md:space-y-8 animate-in fade-in duration-700 pb-20">
             {/* Header Section */}
-            <div className="flex flex-col gap-2 pt-6 px-4 mb-6 md:mb-0">
+            <div 
+                className="flex flex-col gap-2 px-4 mb-6 md:mb-0"
+                style={{ paddingTop: 'calc(1.5rem + var(--safe-area-inset-top))' }}
+            >
                 <h1 className="text-4xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-indigo-400 to-cyan-400">
                     Command Center
                 </h1>

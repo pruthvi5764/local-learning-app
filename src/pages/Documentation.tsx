@@ -47,7 +47,10 @@ export default function Documentation() {
     ];
 
     return (
-        <div className="flex flex-col h-full bg-[#060b26] text-white p-6 md:p-12 font-sans relative overflow-hidden">
+        <div 
+            className="flex flex-col h-full bg-[#060b26] text-white px-6 md:px-12 font-sans relative overflow-hidden"
+            style={{ paddingTop: 'calc(1.5rem + var(--safe-area-inset-top))' }}
+        >
             {/* Ambient Background */}
             <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-indigo-600/10 rounded-full blur-[120px] pointer-events-none" />
             <div className="absolute bottom-0 left-0 w-[400px] h-[400px] bg-purple-600/10 rounded-full blur-[100px] pointer-events-none" />

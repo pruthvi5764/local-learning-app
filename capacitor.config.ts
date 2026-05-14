@@ -1,8 +1,8 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-    appId: 'com.learneng.app',
-    appName: 'LearnEng',
+    appId: 'core.learning',
+    appName: 'CORE',
     webDir: 'dist',
     server: {
         // Required for Firebase Google Auth redirect flow on Android
@@ -13,7 +13,7 @@ const config: CapacitorConfig = {
         SplashScreen: {
             launchShowDuration: 2500,
             launchAutoHide: true,
-            backgroundColor: '#0f172a',
+            backgroundColor: '#000000',
             androidSplashResourceName: 'splash',
             androidScaleType: 'CENTER_CROP',
             showSpinner: false,
@@ -22,12 +22,17 @@ const config: CapacitorConfig = {
         },
         StatusBar: {
             style: 'DARK',
-            backgroundColor: '#0f172a',
+            backgroundColor: '#000000',
         },
         Keyboard: {
             resize: 'body',
             style: 'DARK',
             resizeOnFullScreen: true,
+        },
+        GoogleAuth: {
+            scopes: ['profile', 'email'],
+            serverClientId: '363077965220-lcgqpijo865olq9o9fbmp8ls8vbjq47q.apps.googleusercontent.com',
+            forceCodeForRefreshToken: true,
         },
     },
     android: {

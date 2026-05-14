@@ -261,7 +261,8 @@ Generate response (JSON for tool, Plain text for chat):
                 variant="ghost"
                 size="icon"
                 onClick={onClose}
-                className="absolute top-12 right-6 md:top-6 text-white/50 hover:text-white hover:bg-white/10 rounded-full transition-colors z-50"
+                className="absolute right-6 text-white/50 hover:text-white hover:bg-white/10 rounded-full transition-colors z-50"
+                style={{ top: 'calc(1rem + var(--safe-area-inset-top))' }}
             >
                 <X className="w-8 h-8 md:w-6 md:h-6" />
             </Button>

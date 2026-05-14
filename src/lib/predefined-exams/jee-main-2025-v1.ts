@@ -24,8 +24,8 @@ export const JEE_MAIN_2025_V1: PredefinedExamConfig = {
     version: 'v1',
     name: 'JEE Main 2025',
     year: 2025,
-    // FIX: Hardcode a future date so the Master Plan generator works (Jan 2026 is already passed in simulation)
-    examDate: new Date('2027-04-01T00:00:00Z'),
+    // Named 2025 edition: keep metadata historically accurate instead of future-dating it.
+    examDate: new Date('2025-04-01T00:00:00Z'),
     conductingBody: 'National Testing Agency (NTA)',
     mode: 'computer-based',
     durationMinutes: 180, // 3 hours

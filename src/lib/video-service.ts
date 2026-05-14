@@ -394,7 +394,7 @@ export async function recommendSimpleVideos(
             title: v.title,
             url: `https://www.youtube.com/watch?v=${v.id}`,
             thumbnail: `https://img.youtube.com/vi/${v.id}/maxresdefault.jpg`,
-            duration: v.duration || 'Play',
+            duration: v.duration ? formatDuration(parseDuration(v.duration)) : 'Play',
             channel: v.channelTitle,
             relevanceScore: 90,
             difficulty: studentLevel,

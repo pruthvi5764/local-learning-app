@@ -1,5 +1,4 @@
-
-import { VortexChat } from "@/components/VortexChat";
+import { AICompanionChat } from "@/components/AITutor/AICompanionChat";
 import { useNavigate } from "react-router-dom";
 
 export default function MobileAssistantPage() {
@@ -7,8 +6,7 @@ export default function MobileAssistantPage() {
 
     return (
         <div className="fixed inset-0 z-50 bg-black flex flex-col">
-            <VortexChat
-                isMobile={true}
+            <AICompanionChat
                 onClose={() => navigate(-1)}
             />
         </div>

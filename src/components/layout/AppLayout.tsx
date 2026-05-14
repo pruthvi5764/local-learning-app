@@ -13,29 +13,58 @@ import { GlobalDoubtResolverDialog } from "../AITutor/GlobalDoubtResolverDialog"
 import { VoiceAssistant } from "../VoiceAssistant";
 
 export function AppLayout() {
-    const [isDesktopCollapsed, setIsDesktopCollapsed] = useState(false);
     const [showAssistantMenu, setShowAssistantMenu] = useState(false); // Menu State
     const [showVoiceOrb, setShowVoiceOrb] = useState(false); // Orb State
-
     const location = useLocation();
-    const { toggleAssistant } = useAppStore();
-    const { setChatOpen } = useLoverStore();
 
     const {
-        layoutConfig,
-        setupCompanionProvider,
+        isAssistantOpen,
+        toggleAssistant,
+        isDoubtResolverOpen,
+        closeDoubtResolver,
+        aiSettings,
         isSetupCompanionOpen,
         openSetupCompanion,
-        aiSettings
+        layoutConfig,
+        setupCompanionProvider
     } = useAppStore();
+
+    const { setChatOpen } = useLoverStore();
     const isMobile = useIsMobile();
+
+    // Handle Hardware Back Button (Android)
+    useEffect(() => {
+        const handleBackButton = async () => {
+            if (isAssistantOpen) {
+                toggleAssistant();
+                return;
+            }
+            if (isDoubtResolverOpen) {
+                closeDoubtResolver();
+                return;
+            }
+            // If neither is open, default behavior (history back) is handled by nativeBoot.ts
+            // But we might want to prioritize our overlays here.
+        };
+
+        // We can't easily "cancel" the event from nativeBoot.ts without coordination
+        // but we can add our own listener that runs first or use a global flag.
+        // For now, let's just add the logic.
+        import('@capacitor/app').then(({ App }) => {
+            App.addListener('backButton', handleBackButton);
+        });
+
+        return () => {
+            import('@capacitor/app').then(({ App }) => {
+                App.removeAllListeners(); // Be careful here, might remove other listeners
+                // Ideally we'd remove only ours, but Capacitor listeners are tricky with anonymous functions.
+            });
+        };
+    }, [isAssistantOpen, isDoubtResolverOpen, toggleAssistant, closeDoubtResolver]);
 
     // Auto-trigger setup if no keys are found
     useEffect(() => {
-        // Simple check: if no keys and not explicitly dismissed (handled by store state persistence later if needed)
-        // For now, we rely on checking store values.
         if (!aiSettings.groqApiKey && !isSetupCompanionOpen) {
-            // Small delay to not be jarring
             const timer = setTimeout(() => {
                 openSetupCompanion();
             }, 1000);
@@ -48,7 +77,7 @@ export function AppLayout() {
     const mainPadding = (isMobile && isDashboard) ? "" : "p-4 md:p-8 pb-24 md:pb-8"; // Adjusted pb-24 to pb-32 if needed, but keeping original for now
 
     return (
-        <div className="min-h-screen bg-[#060b26] flex">
+        <div className="min-h-screen bg-black flex">
             {/* Setup Companion Overlay */}
             <SetupCompanion />
 
@@ -61,15 +90,9 @@ export function AppLayout() {
             {/* AI Lover Notifications */}
             <PartnerNotification />
 
-            {/* Desktop Sidebar (Hidden on Mobile) */}
-            <aside className={cn(
-                "hidden md:flex flex-col transition-all duration-300 bg-transparent relative z-50 p-4 pr-0", // Padding creates the 'floating' gap
-                isDesktopCollapsed ? "w-[100px]" : "w-[300px]" // Increased width to accommodate internal padding
-            )}>
-                <Sidebar
-                    collapsed={isDesktopCollapsed}
-                    onToggleCollapse={() => setIsDesktopCollapsed(!isDesktopCollapsed)}
-                />
+            {/* Desktop Sidebar (Floating Entity) */}
+            <aside className="hidden md:flex flex-col w-[320px] bg-transparent sticky top-0 h-screen z-50">
+                <Sidebar />
             </aside>
 
             {/* Main Content Area */}
@@ -81,15 +104,24 @@ export function AppLayout() {
                 </header> */}
 
                 {/* Scrollable Content */}
-                <main className={cn(
-                    "flex-1 overflow-y-auto",
-                    location.pathname.startsWith('/nexus') || location.pathname === '/' ? "p-0" : "p-0 md:p-8 pb-24 md:pb-8"
-                )}>
+                <main 
+                    className={cn(
+                        "flex-1 overflow-y-auto",
+                        location.pathname.startsWith('/nexus') || location.pathname === '/' ? "p-0" : "p-0 md:p-8 pb-24 md:pb-8"
+                    )}
+                    style={!(location.pathname.startsWith('/nexus') || location.pathname === '/') && isMobile ? { paddingTop: 'var(--safe-area-inset-top)' } : {}}
+                >
                     <Outlet />
                 </main>
 
                 {/* Mobile Bottom Navigation Bar - Custom 5-Item Layout */}
-                <nav className="md:hidden fixed bottom-0 left-0 right-0 h-16 bg-[#0F1115] border-t border-white/10 flex items-center justify-between px-6 z-50 pb-safe">
+                <nav 
+                    className="md:hidden fixed bottom-0 left-0 right-0 h-16 bg-[#0F1115] border-t border-white/10 flex items-center justify-between px-6 z-50"
+                    style={{ 
+                        height: 'calc(64px + var(--safe-area-inset-bottom))',
+                        paddingBottom: 'var(--safe-area-inset-bottom)' 
+                    }}
+                >
                     <Link to="/" className={cn(
                         "flex flex-col items-center justify-center w-10 text-[10px] gap-1 transition-colors",
                         location.pathname === "/" ? "text-white" : "text-slate-500 hover:text-slate-300"

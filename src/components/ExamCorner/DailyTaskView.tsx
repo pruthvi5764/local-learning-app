@@ -218,9 +218,23 @@ function TaskCard({ task, isCompleted, onToggle, isOptional = false }: TaskCardP
                         {task.description}
                     </p>
 
-                    <div className="flex items-center gap-2 mt-2 text-xs text-gray-600">
-                        <Clock className="w-3 h-3" />
-                        <span>~{task.estimatedMinutes} min</span>
+                    <div className="flex items-center gap-3 mt-2">
+                        <div className="flex items-center gap-1.5 text-xs text-gray-500">
+                            <Clock className="w-3 h-3" />
+                            <span>~{task.estimatedMinutes} min</span>
+                        </div>
+                        {task.forensicReason && (
+                            <div className="flex items-center gap-1.5">
+                                <span className="text-[10px] uppercase tracking-wider font-bold text-indigo-500 bg-indigo-50 px-1.5 py-0.5 rounded">
+                                    {task.forensicReason}
+                                </span>
+                                {task.evidenceScore !== undefined && task.evidenceScore > 0 && (
+                                    <span className="text-[10px] text-gray-400 font-medium">
+                                        • {task.evidenceScore} evidence points
+                                    </span>
+                                )}
+                            </div>
+                        )}
                     </div>
                 </div>
             </div>

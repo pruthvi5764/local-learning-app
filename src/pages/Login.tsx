@@ -1,302 +1,288 @@
-import { useEffect, useRef, useState } from "react";
-import { signInWithPopup, GoogleAuthProvider } from "firebase/auth";
+import { useEffect, useState } from "react";
+import { 
+    GoogleAuthProvider, 
+    signInWithCredential, 
+    signInWithEmailAndPassword, 
+    createUserWithEmailAndPassword,
+    updateProfile
+} from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { useAppStore } from "@/store/useAppStore";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { Loader2 } from "lucide-react";
+import { Loader2, Mail, Lock, User, ArrowRight } from "lucide-react";
 import { SEO } from "@/components/SEO";
-import { motion, useMotionValue, useSpring, useTransform } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
+import { Capacitor } from "@capacitor/core";
+import { GoogleAuth } from '@codetrix-studio/capacitor-google-auth';
+import { cn } from "@/lib/utils";
 
 export default function Login() {
     const navigate = useNavigate();
     const setUser = useAppStore((state) => state.setUser);
-    const canvasRef = useRef<HTMLCanvasElement>(null);
+    const isNative = Capacitor.isNativePlatform();
 
     const [loading, setLoading] = useState(false);
+    const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+    
+    // Form State
+    const [email, setEmail] = useState("");
+    const [password, setPassword] = useState("");
+    const [name, setName] = useState("");
     const [error, setError] = useState("");
 
-    // --- 3D Geometric Lattice Animation (Structured) ---
-    useEffect(() => {
-        const canvas = canvasRef.current;
-        if (!canvas) return;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) return;
-
-        let width = canvas.width = window.innerWidth;
-        let height = canvas.height = window.innerHeight;
-
-        // Configuration
-        const gridSize = 50; // Increased spacing
-        const range = 6; // Increased range for wider coverage (13x13x13 grid roughly)
-        // Note: range 6 = ~2200 points. We need to be careful with performance.
-        // Let's spawn points based on viewport coverage instead of fixed range? 
-        // For now, fixed range with wider spacing is safer/easier.
-
-        const rotationSpeed = 0.0005; // Slower rotation for massive scale
-
-        interface Point3D {
-            x: number;
-            y: number;
-            z: number;
-            baseX: number;
-            baseY: number;
-            baseZ: number;
-            color: string;
-        }
-
-        const points: Point3D[] = [];
-
-        // Initialize structured GRID covering a larger area
-        // We create a cube of points centered at 0,0,0
-        for (let x = -range; x <= range; x++) {
-            for (let y = -range; y <= range; y++) {
-                for (let z = -range; z <= range; z++) {
-                    // Skip some internal points to make it less dense if needed, 
-                    // or keep purely dense grid for "matrix" look.
-                    // Actually, a perfect grid looks best for "geometric".
-
-                    // Relax the "cut corners" to fill the screen corners better
-                    // if (Math.abs(x) + Math.abs(y) + Math.abs(z) > range * 2.0) continue; 
-
-                    const px = x * gridSize * 1.8; // Spread out more
-                    const py = y * gridSize * 1.8;
-                    const pz = z * gridSize * 1.8;
-
-                    points.push({
-                        x: px, y: py, z: pz,
-                        baseX: px, baseY: py, baseZ: pz,
-                        color: `hsla(180, 100%, 70%, 0.6)` // Slightly more transparent for density
-                    });
-                }
-            }
-        }
-
-        let angleX = 0;
-        let angleY = 0;
-
-        const animate = () => {
-            // Clean dark background
-            ctx.fillStyle = "#020617";
-            ctx.fillRect(0, 0, width, height);
-
-            angleX += rotationSpeed;
-            angleY += rotationSpeed;
-
-            const projectedPoints: { x: number; y: number; z: number; color: string }[] = [];
-
-            // 1. Rotate & Project
-            for (let i = 0; i < points.length; i++) {
-                const p = points[i];
-
-                // Rotation Y
-                const cy = Math.cos(angleY);
-                const sy = Math.sin(angleY);
-                let x = p.baseX * cy + p.baseZ * sy;
-                let z = -p.baseX * sy + p.baseZ * cy;
-                let y = p.baseY;
-
-                // Rotation X
-                const cx = Math.cos(angleX);
-                const sx = Math.sin(angleX);
-                let yTemp = y * cx - z * sx;
-                z = y * sx + z * cx;
-                y = yTemp;
-
-                // Perspective Projection
-                // Adjust persepctive to feel "inside" the grid
-                const perspective = 600;
-                // Don't push back (+500), let it come close
-                const scale = perspective / (perspective + z);
-
-                const px = x * scale + width / 2;
-                const py = y * scale + height / 2;
-
-                // Culling: Only draw what's in front and within reasonable bounds
-                if (z > -perspective + 10 && scale > 0) {
-                    projectedPoints.push({ x: px, y: py, z, color: p.color });
-                }
-            }
-
-            // 2. Draw Connections (Structured)
-            ctx.lineWidth = 0.5; // Thinner lines for elegance
-            for (let i = 0; i < projectedPoints.length; i++) {
-                const p1 = projectedPoints[i];
-
-                // Draw Dots 
-                const size = Math.max(0.5, 2 * (1000 / (1000 + p1.z))); // Size based on depth
-                ctx.fillStyle = p1.color;
-                ctx.beginPath();
-                ctx.arc(p1.x, p1.y, size, 0, Math.PI * 2);
-                ctx.fill();
-
-                // Connect
-                // Optimization: Only check a subset or use visual distance
-                for (let j = i + 1; j < projectedPoints.length; j++) {
-                    const p2 = projectedPoints[j];
-                    const dx = p1.x - p2.x;
-                    const dy = p1.y - p2.y;
-
-                    // Simple screen-space distance check for visual connectivity
-                    // Since it's a grid, neighbors are predictable, but screen-space is easiest for "cool info-viz" look
-                    // Increased connection distance for larger grid spacing
-                    if (Math.abs(dx) < 60 && Math.abs(dy) < 60) {
-                        const dist = Math.sqrt(dx * dx + dy * dy);
-                        if (dist < 60) {
-                            const alpha = (1 - dist / 60) * 0.15;
-                            ctx.strokeStyle = `rgba(34, 211, 238, ${alpha})`;
-                            ctx.beginPath();
-                            ctx.moveTo(p1.x, p1.y);
-                            ctx.lineTo(p2.x, p2.y);
-                            ctx.stroke();
-                        }
-                    }
-                }
-            }
-
-            requestAnimationFrame(animate);
-        };
-
-        const animationId = requestAnimationFrame(animate);
-
-        const handleResize = () => {
-            width = canvas.width = window.innerWidth;
-            height = canvas.height = window.innerHeight;
-        };
-
-        window.addEventListener("resize", handleResize);
-        return () => {
-            cancelAnimationFrame(animationId);
-            window.removeEventListener("resize", handleResize);
-        };
-    }, []);
-
-    // --- 3D Parallax Tilt Effect ---
-    const x = useMotionValue(0);
-    const y = useMotionValue(0);
-
-    const mouseX = useSpring(x, { stiffness: 100, damping: 10 });
-    const mouseY = useSpring(y, { stiffness: 100, damping: 10 });
-
-    const rotateX = useTransform(mouseY, [-0.5, 0.5], ["5deg", "-5deg"]);
-    const rotateY = useTransform(mouseX, [-0.5, 0.5], ["-5deg", "5deg"]);
-
-    const handleMouseMove = (e: React.MouseEvent) => {
-        const rect = e.currentTarget.getBoundingClientRect();
-        const width = rect.width;
-        const height = rect.height;
-        const mouseXVal = e.clientX - rect.left;
-        const mouseYVal = e.clientY - rect.top;
-        x.set(mouseXVal / width - 0.5);
-        y.set(mouseYVal / height - 0.5);
-    };
-
-    const handleMouseLeave = () => {
-        x.set(0);
-        y.set(0);
-    };
-
-    const handleGoogleLogin = async () => {
+    const handleAuth = async (e: React.FormEvent) => {
+        e.preventDefault();
         setLoading(true);
         setError("");
+
         try {
-            const provider = new GoogleAuthProvider();
-            const result = await signInWithPopup(auth, provider);
-            const { uid, email, displayName, photoURL } = result.user;
-            setUser({ uid, email, displayName, photoURL });
+            if (mode === 'signup') {
+                const userCredential = await createUserWithEmailAndPassword(auth, email, password);
+                if (name) {
+                    await updateProfile(userCredential.user, { displayName: name });
+                }
+                const { uid, email: userEmail, displayName, photoURL } = userCredential.user;
+                setUser({ uid, email: userEmail, displayName: name || displayName, photoURL });
+            } else {
+                const userCredential = await signInWithEmailAndPassword(auth, email, password);
+                const { uid, email: userEmail, displayName, photoURL } = userCredential.user;
+                setUser({ uid, email: userEmail, displayName, photoURL });
+            }
             navigate("/");
         } catch (err: any) {
-            console.error("Google Sign-In Error:", err);
-            if (err.code === 'auth/unauthorized-domain') {
-                setError("Domain unauthorized. Check Firebase Console.");
-            } else if (err.code === 'auth/popup-closed-by-user') {
-                setError("Sign-in cancelled.");
+            console.error("Auth Error:", err);
+            const code = err.code;
+            if (code === 'auth/user-not-found' || code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
+                setError("Invalid email or password.");
+            } else if (code === 'auth/email-already-in-use') {
+                setError("An account already exists with this email.");
+            } else if (code === 'auth/weak-password') {
+                setError("Password should be at least 6 characters.");
             } else {
-                setError("Authentication failed.");
+                setError("Authentication failed. Please check your connection.");
             }
         } finally {
             setLoading(false);
         }
     };
 
+    const handleGoogleLogin = async () => {
+        setLoading(true);
+        setError("");
+        try {
+            if (isNative) {
+                await GoogleAuth.initialize({
+                    clientId: '363077965220-lcgqpijo865olq9o9fbmp8ls8vbjq47q.apps.googleusercontent.com',
+                    scopes: ['profile', 'email'],
+                    grantOfflineAccess: true,
+                });
+                const googleUser = await GoogleAuth.signIn();
+                const credential = GoogleAuthProvider.credential(googleUser.authentication.idToken);
+                await signInWithCredential(auth, credential);
+            } else {
+                const { signInWithPopup } = await import("firebase/auth");
+                const provider = new GoogleAuthProvider();
+                await signInWithPopup(auth, provider);
+            }
+
+            const user = auth.currentUser;
+            if (user) {
+                const { uid, email, displayName, photoURL } = user;
+                setUser({ uid, email, displayName, photoURL });
+                navigate("/");
+            }
+        } catch (err: any) {
+            console.error("Google Auth Error:", err);
+            setError("Google sign-in failed.");
+        } finally {
+            setLoading(false);
+        }
+    };
+
     return (
-        <div
-            className="relative w-full h-[100dvh] overflow-hidden flex items-center justify-center bg-slate-950 perspective-[1000px]"
-            onMouseMove={handleMouseMove}
-            onMouseLeave={handleMouseLeave}
+        <div 
+            className="relative w-full h-[100dvh] flex items-center justify-center bg-[#020617] overflow-hidden"
+            style={{ paddingTop: 'var(--safe-area-inset-top)' }}
         >
-            <SEO title="Login" description="Enter the knowledge verse." />
+            <SEO title={mode === 'signin' ? "Sign In" : "Create Account"} description="Access the CORE learning engine." />
 
-            {/* Background Mesh */}
-            <canvas ref={canvasRef} className="absolute inset-0 z-0" />
+            {/* Premium Static Background Gradient */}
+            <div className="absolute inset-0 z-0">
+                <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] bg-cyan-500/10 blur-[120px] rounded-full" />
+                <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-indigo-500/10 blur-[120px] rounded-full" />
+                <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_0%,#020617_100%)]" />
+            </div>
 
-            {/* Gradient Overlay */}
-            <div className="absolute inset-0 z-[1] bg-[radial-gradient(circle_at_center,transparent_0%,rgba(2,6,23,0.8)_100%)] pointer-events-none" />
-
-            {/* Floating Content */}
-            <motion.div
-                style={{ rotateX, rotateY, transformStyle: "preserve-3d" }}
-                className="z-10 relative flex flex-col items-center justify-center"
-                initial={{ scale: 0.9, opacity: 0, y: 20 }}
-                animate={{ scale: 1, opacity: 1, y: 0 }}
-                transition={{ duration: 0.6, ease: "circOut" }}
+            {/* Auth Container */}
+            <motion.div 
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.5 }}
+                className="z-10 w-full max-w-[400px] p-6"
             >
-                <div className="flex flex-col items-center gap-8 p-4">
-
-                    {/* Floating Logo */}
-                    <div className="flex flex-col items-center text-center gap-4">
-                        <motion.div
-                            className="w-32 h-32 relative flex items-center justify-center" // Increased size slightly for emphasis
-                            animate={{ y: [0, -10, 0] }}
-                            transition={{ duration: 5, repeat: Infinity, ease: "easeInOut" }}
-                        >
-                            {/* No background glow, just the raw image */}
-                            <img src="/logo.png" alt="LearnEng" className="w-full h-full object-contain relative z-10" />
-                        </motion.div>
-
-                        <div className="space-y-2">
-                            <h1 className="text-4xl font-bold tracking-widest text-transparent bg-clip-text bg-gradient-to-br from-cyan-400 via-white to-purple-400 drop-shadow-[0_0_10px_rgba(34,211,238,0.5)] select-none font-mono">
-                                NEURAL LINK
+                <div className="flex flex-col items-center gap-8">
+                    
+                    {/* Header */}
+                    <div className="flex flex-col items-center text-center gap-3">
+                        <div className="w-20 h-20 rounded-3xl bg-white/5 border border-white/10 flex items-center justify-center shadow-2xl backdrop-blur-sm">
+                            <img src="/logo.png" alt="CORE" className="w-12 h-12 object-contain" />
+                        </div>
+                        <div className="space-y-1">
+                            <h1 className="text-3xl font-black tracking-tighter text-white">
+                                {mode === 'signin' ? 'Welcome Back' : 'Join the CORE'}
                             </h1>
-                            <p className="text-[10px] text-cyan-200/60 font-medium tracking-[0.4em] uppercase select-none animate-pulse">
-                                Awaiting Identity Confirmation
+                            <p className="text-slate-400 text-sm font-medium">
+                                {mode === 'signin' ? 'Enter your credentials to continue' : 'Create an account to start learning'}
                             </p>
                         </div>
                     </div>
 
-                    {/* Button */}
-                    <div className="w-[300px] space-y-4">
-                        <Button
-                            size="lg"
-                            disabled={loading}
-                            onClick={handleGoogleLogin}
-                            className="w-full h-14 bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/10 text-white transition-all shadow-[0_0_20px_rgba(0,0,0,0.2)] hover:shadow-[0_0_30px_rgba(99,102,241,0.5)] hover:scale-[1.02] active:scale-[0.98] rounded-full group/btn overflow-hidden"
-                        >
-                            {loading ? <Loader2 className="mr-2 h-5 w-5 animate-spin" /> : (
-                                <svg className="mr-3 h-5 w-5" aria-hidden="true" focusable="false" data-prefix="fab" data-icon="google" role="img" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 488 512">
-                                    <path fill="currentColor" d="M488 261.8C488 403.3 391.1 504 248 504 110.8 504 0 393.2 0 256S110.8 8 248 8c66.8 0 123 24.5 166.3 64.9l-67.5 64.9C258.5 52.6 94.3 116.6 94.3 256c0 86.5 69.1 156.6 153.7 156.6 98.2 0 135-70.4 140.8-106.9H248v-85.3h236.1c2.3 12.7 3.9 24.9 3.9 41.4z"></path>
-                                </svg>
+                    {/* Mode Toggle */}
+                    <div className="w-full h-12 p-1 bg-white/5 border border-white/10 rounded-2xl flex relative overflow-hidden">
+                        <motion.div 
+                            className="absolute top-1 bottom-1 bg-white/10 rounded-xl shadow-lg border border-white/10"
+                            animate={{ 
+                                left: mode === 'signin' ? '4px' : 'calc(50% + 2px)',
+                                right: mode === 'signin' ? 'calc(50% + 2px)' : '4px'
+                            }}
+                            transition={{ type: "spring", stiffness: 400, damping: 30 }}
+                        />
+                        <button 
+                            type="button"
+                            onClick={() => setMode('signin')}
+                            className={cn(
+                                "flex-1 z-10 text-xs font-bold transition-colors",
+                                mode === 'signin' ? "text-white" : "text-slate-500"
                             )}
-                            <span className="font-bold tracking-wide text-lg">Continue with Google</span>
-                        </Button>
+                        >
+                            Log In
+                        </button>
+                        <button 
+                            type="button"
+                            onClick={() => setMode('signup')}
+                            className={cn(
+                                "flex-1 z-10 text-xs font-bold transition-colors",
+                                mode === 'signup' ? "text-white" : "text-slate-500"
+                            )}
+                        >
+                            Sign Up
+                        </button>
+                    </div>
+
+                    {/* Form */}
+                    <form onSubmit={handleAuth} className="w-full space-y-4">
+                        <AnimatePresence mode="wait">
+                            {mode === 'signup' && (
+                                <motion.div 
+                                    key="signup-name"
+                                    initial={{ opacity: 0, height: 0 }}
+                                    animate={{ opacity: 1, height: 'auto' }}
+                                    exit={{ opacity: 0, height: 0 }}
+                                    className="relative group/input"
+                                >
+                                    <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-slate-500 group-focus-within/input:text-cyan-400 transition-colors">
+                                        <User className="h-5 w-5" />
+                                    </div>
+                                    <input
+                                        type="text"
+                                        placeholder="Full Name"
+                                        value={name}
+                                        onChange={(e) => setName(e.target.value)}
+                                        className="w-full h-14 pl-12 pr-4 bg-white/5 border border-white/10 rounded-2xl text-white placeholder:text-slate-600 focus:outline-none focus:ring-2 focus:ring-cyan-500/50 focus:border-cyan-500/20 transition-all text-sm font-medium"
+                                        required
+                                    />
+                                </motion.div>
+                            )}
+                        </AnimatePresence>
+
+                        <div className="relative group/input">
+                            <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-slate-500 group-focus-within/input:text-cyan-400 transition-colors">
+                                <Mail className="h-5 w-5" />
+                            </div>
+                            <input
+                                type="email"
+                                placeholder="Email Address"
+                                value={email}
+                                onChange={(e) => setEmail(e.target.value)}
+                                className="w-full h-14 pl-12 pr-4 bg-white/5 border border-white/10 rounded-2xl text-white placeholder:text-slate-600 focus:outline-none focus:ring-2 focus:ring-cyan-500/50 focus:border-cyan-500/20 transition-all text-sm font-medium"
+                                required
+                            />
+                        </div>
+
+                        <div className="relative group/input">
+                            <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-slate-500 group-focus-within/input:text-cyan-400 transition-colors">
+                                <Lock className="h-5 w-5" />
+                            </div>
+                            <input
+                                type="password"
+                                placeholder="Password"
+                                value={password}
+                                onChange={(e) => setPassword(e.target.value)}
+                                className="w-full h-14 pl-12 pr-4 bg-white/5 border border-white/10 rounded-2xl text-white placeholder:text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 focus:border-indigo-500/20 transition-all text-sm font-medium"
+                                required
+                            />
+                        </div>
 
                         {error && (
-                            <motion.div
-                                initial={{ opacity: 0, height: 0 }}
-                                animate={{ opacity: 1, height: "auto" }}
-                                className="text-xs font-medium text-rose-400 text-center bg-rose-500/10 py-2 px-3 rounded-full border border-rose-500/20"
+                            <motion.p 
+                                initial={{ opacity: 0, x: -10 }}
+                                animate={{ opacity: 1, x: 0 }}
+                                className="text-xs font-bold text-rose-400 px-1"
                             >
                                 {error}
-                            </motion.div>
+                            </motion.p>
                         )}
+
+                        <Button
+                            type="submit"
+                            disabled={loading}
+                            className="w-full h-14 bg-gradient-to-r from-cyan-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 text-white border-0 rounded-2xl transition-all hover:scale-[1.01] active:scale-[0.99] shadow-xl shadow-cyan-600/20 group"
+                        >
+                            {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : (
+                                <>
+                                    <span className="font-black tracking-wide text-sm uppercase">
+                                        {mode === 'signin' ? 'Sign In' : 'Create Account'}
+                                    </span>
+                                    <ArrowRight className="h-4 w-4 ml-2 group-hover:translate-x-1 transition-transform" />
+                                </>
+                            )}
+                        </Button>
+                    </form>
+
+                    <div className="w-full flex items-center gap-4">
+                        <div className="flex-1 h-[1px] bg-white/5" />
+                        <span className="text-[10px] text-slate-700 font-black uppercase tracking-[0.2em]">OR</span>
+                        <div className="flex-1 h-[1px] bg-white/5" />
+                    </div>
+
+                    {/* Social Auth */}
+                    <div className="w-full space-y-3">
+                        <Button
+                            onClick={handleGoogleLogin}
+                            disabled={loading}
+                            variant="outline"
+                            className="w-full h-12 bg-transparent hover:bg-white/5 border-white/10 text-slate-300 rounded-2xl transition-all flex items-center justify-center gap-3"
+                        >
+                            <svg className="h-5 w-5" viewBox="0 0 24 24">
+                                <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+                                <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+                                <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z"/>
+                                <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+                            </svg>
+                            <span className="text-xs font-bold tracking-wide">Continue with Google</span>
+                        </Button>
+                    </div>
+
+                    {/* Footer Links */}
+                    <div className="text-center opacity-40 hover:opacity-100 transition-opacity">
+                        <p className="text-[10px] text-slate-500 font-medium">
+                            By continuing, you verify compliance with the <br /> 
+                            <span className="text-cyan-400 cursor-pointer hover:underline text-[11px] font-bold">Nexus Security Protocols</span>
+                        </p>
                     </div>
                 </div>
             </motion.div>
-
-            {/* Footer */}
-            <div className="absolute bottom-6 text-center z-10 opacity-30">
-                <p className="text-[10px] uppercase tracking-[0.2em] text-white font-light">Secure Access • AI Powered</p>
-            </div>
         </div>
     );
 }

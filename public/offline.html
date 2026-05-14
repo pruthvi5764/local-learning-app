@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0f172a" />
+    <title>LearnEng Offline</title>
+    <style>
+        :root {
+            color-scheme: dark;
+            font-family: "Segoe UI", system-ui, sans-serif;
+        }
+
+        body {
+            margin: 0;
+            min-height: 100vh;
+            display: grid;
+            place-items: center;
+            background: radial-gradient(circle at top, #1e293b 0%, #0f172a 45%, #020617 100%);
+            color: #f8fafc;
+            padding: 24px;
+        }
+
+        .card {
+            max-width: 460px;
+            border: 1px solid rgba(148, 163, 184, 0.25);
+            border-radius: 18px;
+            padding: 24px;
+            background: rgba(15, 23, 42, 0.75);
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+            backdrop-filter: blur(6px);
+        }
+
+        h1 {
+            margin: 0 0 12px;
+            font-size: 1.4rem;
+        }
+
+        p {
+            margin: 0 0 14px;
+            line-height: 1.5;
+            color: #cbd5e1;
+        }
+
+        button {
+            border: 0;
+            border-radius: 10px;
+            padding: 10px 14px;
+            font-weight: 600;
+            color: white;
+            background: #2563eb;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+    <main class="card">
+        <h1>No internet connection</h1>
+        <p>You are currently offline. LearnEng can still open cached screens that were loaded before.</p>
+        <p>Reconnect and tap retry to get latest AI content and synced data.</p>
+        <button onclick="location.reload()">Retry</button>
+    </main>
+</body>
+</html>

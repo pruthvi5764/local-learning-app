@@ -1,9 +1,13 @@
-
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import type { Category, UserProgress, Badge, LessonContent, VideoFeedback, LearningPlaylist, LanguagePreference, QuizResult, FeedbackSubmission, LearnerProfile } from '../types';
+import type { Category, UserProgress, Badge, LessonContent, VideoFeedback, LearningPlaylist, LanguagePreference, QuizResult, FeedbackSubmission, LearnerProfile, AIMetrics } from '../types';
 
 import { generateTopicsForLevel, getDailyQuote } from '@/lib/ai-service';
+import { calculateAIProgressMetrics } from '@/lib/ai-monitor-service';
+import { checkNewBadges } from "@/lib/badge-engine";
+import { toast } from "sonner";
+import { updateTopicMastery, refreshRetentionLevels } from '@/lib/learning-progress-service';
+import { dispatchCompanionEvent } from '@/lib/companion-event-bridge';
 
 export interface Note {
     id: string;
@@ -113,6 +117,7 @@ export interface AppState {
 
     addCategory: (category: Category) => void;
     removeCategory: (categoryId: string) => void;
+    setCourseGoal: (categoryId: string, targetDate: number | null, dailyMinutes: number, priority?: 'low' | 'medium' | 'high') => void;
     markSubTopicCompleted: (categoryId: string, topicId: string, subTopicId: string) => void;
     updateLearningTime: (minutes: number) => void;
     addXP: (amount: number) => void;
@@ -128,6 +133,11 @@ export interface AppState {
     cacheLesson: (key: string, content: LessonContent) => void;
     cacheVideoNotes: (videoId: string, notes: string, transcript: string) => void;
     clearLessonCache: (topicId?: string) => void;
+
+    // Dashboard Videos Persistence
+    dashboardVideos: Record<string, any[]>; // topicTitle -> videos
+    setDashboardVideos: (topic: string, videos: any[]) => void;
+    markVideoAsWatched: (topic: string, videoId: string) => void;
 
     loadFromCloud: (user: User) => Promise<void>;
     syncToCloud: () => Promise<void>;
@@ -313,6 +323,18 @@ export const useAppStore = create<AppState>()(
             }),
             clearVortexChatHistory: () => set({ vortexChatHistory: [] }),
 
+            // Dashboard Videos
+            dashboardVideos: {},
+            setDashboardVideos: (topic, videos) => set((state) => ({
+                dashboardVideos: { ...state.dashboardVideos, [topic]: videos }
+            })),
+            markVideoAsWatched: (topic, videoId) => set((state) => ({
+                dashboardVideos: {
+                    ...state.dashboardVideos,
+                    [topic]: (state.dashboardVideos[topic] || []).filter(v => v.id !== videoId)
+                }
+            })),
+
             setActiveCategory: (id) => set((state) => {
                 if (!id) return { activeCategory: id };
                 const now = Date.now();
@@ -376,6 +398,14 @@ export const useAppStore = create<AppState>()(
                 categories: state.categories.filter((c) => c.id !== categoryId)
             })),
 
+            setCourseGoal: (categoryId, targetDate, dailyMinutes, priority) => set((state) => ({
+                categories: state.categories.map((c) =>
+                    c.id === categoryId
+                        ? { ...c, targetDate: targetDate || undefined, dailyGoalMinutes: dailyMinutes, priority: priority || 'medium' }
+                        : c
+                )
+            })),
+
             updateTopicMode: (categoryId, topicId, mode) => {
                 set((state) => ({
                     categories: state.categories.map((category) => {
@@ -422,11 +452,24 @@ export const useAppStore = create<AppState>()(
                                 });
                             }
 
-                            // Calculate Topic Progress
-                            const completedCount = newSubtopics.filter((s) => s.isCompleted).length;
-                            const progress = Math.round((completedCount / newSubtopics.length) * 100);
+                            // Calculate Topic Progress (Time-Weighted)
+                            const totalEstimatedMinutes = newSubtopics.reduce((acc, s) => acc + (s.estimatedMinutes || 15), 0);
+                            const completedEstimatedMinutes = newSubtopics.reduce((acc, s) => acc + (s.isCompleted ? (s.estimatedMinutes || 15) : 0), 0);
+                            const progress = totalEstimatedMinutes > 0 ? Math.round((completedEstimatedMinutes / totalEstimatedMinutes) * 100) : 0;
 
-                            return { ...topic, subtopics: newSubtopics, progress, lastAccessedAt: Date.now() };
+                            const completedSubtopic = newSubtopics.find(s => s.id === subTopicId);
+                            const minutesToAdd = completedSubtopic?.estimatedMinutes || 15;
+                            const mastery = updateTopicMastery(topic, undefined, minutesToAdd);
+
+                            return { 
+                                ...topic, 
+                                subtopics: newSubtopics, 
+                                progress, 
+                                mastery, 
+                                totalTimeSpent: (topic.totalTimeSpent || 0) + minutesToAdd,
+                                timeSpent: (topic.timeSpent || 0) + minutesToAdd,
+                                lastAccessedAt: Date.now() 
+                            };
                         });
 
                         // --- GRAND EXAM INJECTION LOGIC ---
@@ -455,11 +498,63 @@ export const useAppStore = create<AppState>()(
                             });
                         }
 
-                        // Calculate Category Progress
-                        const totalTopicProgress = newTopics.reduce((acc, t) => acc + t.progress, 0);
-                        const totalProgress = Math.round(totalTopicProgress / newTopics.length);
+                        // Calculate Category Progress (Time-Weighted)
+                        const categoryTotalMins = newTopics.reduce((acc, t) => 
+                            acc + t.subtopics.reduce((sAcc, s) => sAcc + (s.estimatedMinutes || 15), 0), 0);
+                        const categoryCompletedMins = newTopics.reduce((acc, t) => 
+                            acc + t.subtopics.reduce((sAcc, s) => sAcc + (s.isCompleted ? (s.estimatedMinutes || 15) : 0), 0), 0);
+                        const totalProgress = categoryTotalMins > 0 ? Math.round((categoryCompletedMins / categoryTotalMins) * 100) : 0;
 
-                        return { ...category, topics: newTopics, totalProgress, lastAccessedAt: Date.now() };
+                        // --- SCHEDULE HEALTH LOGIC ---
+                        let scheduleStatus = category.scheduleStatus;
+                        if (category.targetDate && category.dailyGoalMinutes) {
+                            const now = Date.now();
+                            const totalRemainingMinutes = newTopics.reduce((acc, t) =>
+                                acc + t.subtopics.reduce((sAcc, s) => sAcc + (s.isCompleted ? 0 : (s.estimatedMinutes || 15)), 0), 0
+                            );
+                            const daysRemaining = Math.max(1, (category.targetDate - now) / (1000 * 60 * 60 * 24));
+                            const requiredMinutesPerDay = totalRemainingMinutes / daysRemaining;
+
+                            if (requiredMinutesPerDay <= category.dailyGoalMinutes) {
+                                scheduleStatus = 'healthy';
+                            } else if (requiredMinutesPerDay <= category.dailyGoalMinutes * 1.5) {
+                                scheduleStatus = 'at-risk';
+                            } else {
+                                scheduleStatus = 'delayed';
+                            }
+
+                            if (scheduleStatus !== category.scheduleStatus) {
+                                // Defer dispatch to avoid circular updates during render
+                                setTimeout(() => {
+                                    dispatchCompanionEvent('schedule_status_changed', {
+                                        categoryTitle: category.title,
+                                        newStatus: scheduleStatus as 'healthy' | 'at-risk' | 'delayed',
+                                        previousStatus: category.scheduleStatus
+                                    });
+                                }, 0);
+                            }
+                        }
+
+                        const aiMetrics = calculateAIProgressMetrics({ ...category, topics: newTopics, totalProgress, scheduleStatus });
+
+                        // --- ADVANCED FOCUS SYNC ---
+                        // Find if this is now the top course and should trigger advanced focus
+                        const storeState = get();
+                        const allCats = storeState.categories.map(c => c.id === categoryId ? { ...c, topics: newTopics, totalProgress } : c);
+                        const topCat = [...allCats].sort((a, b) => (b.totalTimeSpent || 0) - (a.totalTimeSpent || 0))[0];
+                        
+                        // If this course is the top course and has significant progress/time, make it advanced
+                        const isAdvancedEligible = topCat && (topCat.totalTimeSpent || 0) > 30; // 30 minutes expressed as a threshold
+
+                        return { 
+                            ...category, 
+                            topics: newTopics, 
+                            totalProgress, 
+                            scheduleStatus, 
+                            aiMetrics, 
+                            level: (isAdvancedEligible && category.id === topCat.id) ? 'advanced' : category.level,
+                            lastAccessedAt: Date.now() 
+                        };
                     });
 
                     // Add XP
@@ -476,6 +571,43 @@ export const useAppStore = create<AppState>()(
                         earnedBadges.push('code-warrior');
                     }
 
+                    // ── Companion Event: Level Up ─────────────────────────
+                    if (newLevel > state.userProgress.level) {
+                        dispatchCompanionEvent('level_up', { newLevel });
+                    }
+
+                    // ── Companion Event: Subtopic Completed ───────────────
+                    const evtCat = newCategories.find(c => c.id === categoryId);
+                    const evtTopic = evtCat?.topics.find(t => t.id === topicId);
+                    const evtSub = evtTopic?.subtopics.find(s => s.id === subTopicId);
+                    if (evtSub && evtTopic && evtCat) {
+                        dispatchCompanionEvent('subtopic_completed', {
+                            subTopicTitle: evtSub.title,
+                            topicTitle: evtTopic.title,
+                            categoryTitle: evtCat.title,
+                        });
+
+                        // ── Companion Event: Topic Completed ──────────────
+                        if (evtTopic.progress >= 100) {
+                            dispatchCompanionEvent('topic_completed', {
+                                topicTitle: evtTopic.title,
+                                categoryTitle: evtCat.title,
+                            });
+                        }
+
+                        // ── Companion Event: Course Milestone ─────────────
+                        const prevProgress = state.categories.find(c => c.id === categoryId)?.totalProgress ?? 0;
+                        const newProgress = newCategories.find(c => c.id === categoryId)?.totalProgress ?? 0;
+                        for (const ms of [25, 50, 75, 100] as const) {
+                            if (prevProgress < ms && newProgress >= ms) {
+                                dispatchCompanionEvent('course_milestone', {
+                                    categoryTitle: evtCat.title,
+                                    milestone: ms,
+                                });
+                            }
+                        }
+                    }
+
                     return {
                         categories: newCategories,
                         userProgress: {
@@ -490,6 +622,22 @@ export const useAppStore = create<AppState>()(
 
             logTime: (categoryId, topicId, subTopicId, minutes) => {
                 set((state) => {
+                    // 5. CHECK FOR BADGES
+                    const newBadges = checkNewBadges(state.userProgress.badges, {
+                        sessionDuration: minutes,
+                        streak: state.userProgress.streak,
+                        hour: new Date().getHours()
+                    });
+
+                    if (newBadges.length > 0) {
+                        newBadges.forEach(badge => {
+                            toast.success(`Milestone Unlocked: ${badge.name}`, {
+                                description: badge.description,
+                                icon: "🏆"
+                            });
+                        });
+                    }
+
                     const newCategories = state.categories.map((category) => {
                         if (category.id !== categoryId) return category;
 
@@ -502,28 +650,101 @@ export const useAppStore = create<AppState>()(
                                     : sub
                             );
 
+                            const mastery = updateTopicMastery(topic, undefined, minutes);
+
                             return {
                                 ...topic,
                                 subtopics: newSubtopics,
                                 totalTimeSpent: (topic.totalTimeSpent || 0) + minutes,
+                                timeSpent: (topic.timeSpent || 0) + minutes,
+                                mastery,
                                 lastAccessedAt: Date.now()
                             };
                         });
 
+                        // --- SCHEDULE HEALTH LOGIC ---
+                        let scheduleStatus = category.scheduleStatus;
+                        if (category.targetDate && category.dailyGoalMinutes) {
+                            const now = Date.now();
+                            const totalRemainingMinutes = newTopics.reduce((acc, t) =>
+                                acc + t.subtopics.reduce((sAcc, s) => sAcc + (s.isCompleted ? 0 : (s.estimatedMinutes || 15)), 0), 0
+                            );
+                            const daysRemaining = Math.max(1, (category.targetDate - now) / (1000 * 60 * 60 * 24));
+                            const requiredMinutesPerDay = totalRemainingMinutes / daysRemaining;
+
+                            if (requiredMinutesPerDay <= category.dailyGoalMinutes) {
+                                scheduleStatus = 'healthy';
+                            } else if (requiredMinutesPerDay <= category.dailyGoalMinutes * 1.5) {
+                                scheduleStatus = 'at-risk';
+                            } else {
+                                scheduleStatus = 'delayed';
+                            }
+
+                            if (scheduleStatus !== category.scheduleStatus) {
+                                setTimeout(() => {
+                                    dispatchCompanionEvent('schedule_status_changed', {
+                                        categoryTitle: category.title,
+                                        newStatus: scheduleStatus as 'healthy' | 'at-risk' | 'delayed',
+                                        previousStatus: category.scheduleStatus
+                                    });
+                                }, 0);
+                            }
+                        }
+
+                        const aiMetrics = calculateAIProgressMetrics({ ...category, topics: newTopics, scheduleStatus, totalTimeSpent: (category.totalTimeSpent || 0) + minutes });
+
+                        // --- ADVANCED FOCUS SYNC ---
+                        const storeState = get();
+                        const allCats = storeState.categories.map(c => c.id === categoryId ? { ...c, totalTimeSpent: (c.totalTimeSpent || 0) + minutes } : c);
+                        const topCat = [...allCats].sort((a, b) => (b.totalTimeSpent || 0) - (a.totalTimeSpent || 0))[0];
+                        const isAdvancedEligible = topCat && (topCat.totalTimeSpent || 0) > 30;
+
+                        const newSession = {
+                            id: Math.random().toString(36).substring(7),
+                            timestamp: Date.now(),
+                            durationMinutes: minutes,
+                            subtopicId: subTopicId
+                        };
+
                         return {
                             ...category,
                             topics: newTopics,
+                            scheduleStatus,
                             totalTimeSpent: (category.totalTimeSpent || 0) + minutes,
+                            level: (isAdvancedEligible && category.id === topCat.id) ? 'advanced' : category.level,
+                            aiMetrics,
+                            studySessions: [...(category.studySessions || []), newSession],
                             lastAccessedAt: Date.now()
                         };
                     });
 
-                    // Also update global user stats
+                    // Also update global user stats and sync global level
+                    const storeState = get();
+                    const topCat = [...storeState.categories].sort((a, b) => (b.totalTimeSpent || 0) - (a.totalTimeSpent || 0))[0];
+                    const globalLevel = (topCat && (topCat.totalTimeSpent || 0) > 30) ? 'advanced' : storeState.learnerProfile.level;
+
+                    const newTodayMinutes = state.userProgress.minutesLearnedToday + minutes;
+                    const dailyGoal = state.userProgress.dailyGoalMinutes;
+
+                    // ── Companion Event: Long Study Session ───────────────
+                    if (newTodayMinutes >= 30 && state.userProgress.minutesLearnedToday < 30) {
+                        dispatchCompanionEvent('study_session_long', { minutes: newTodayMinutes });
+                    } else if (newTodayMinutes >= 90 && state.userProgress.minutesLearnedToday < 90) {
+                        dispatchCompanionEvent('study_session_long', { minutes: newTodayMinutes });
+                    }
+
+                    // ── Companion Event: Daily Goal Met ───────────────────
+                    if (state.userProgress.minutesLearnedToday < dailyGoal && newTodayMinutes >= dailyGoal) {
+                        dispatchCompanionEvent('daily_goal_met', { goalMinutes: dailyGoal, actualMinutes: newTodayMinutes });
+                    }
+
                     return {
                         categories: newCategories,
+                        learnerProfile: { ...state.learnerProfile, level: globalLevel as any },
                         userProgress: {
                             ...state.userProgress,
-                            minutesLearnedToday: state.userProgress.minutesLearnedToday + minutes
+                            minutesLearnedToday: newTodayMinutes,
+                            badges: [...state.userProgress.badges, ...newBadges.map(b => b.id)]
                         }
                     };
                 });
@@ -636,12 +857,21 @@ export const useAppStore = create<AppState>()(
 
             saveQuizResult: (result) => set((state) => {
                 const currentMastery = state.userProgress.cognitiveMap[result.topicId] || 0.5;
-                // Weighted moving average: 70% current mastery, 30% new result (percentage/100)
                 const performance = result.percentage / 100;
                 const newMastery = (currentMastery * 0.7) + (performance * 0.3);
 
+                // Find human-readable names for companion event
+                const cat = state.categories.find(c => c.id === result.categoryId);
+                const topic = cat?.topics.find(t => t.id === result.topicId);
+                dispatchCompanionEvent('quiz_completed', {
+                    topicTitle: topic?.title ?? result.topicId,
+                    categoryTitle: cat?.title ?? result.categoryId,
+                    score: Math.round(result.percentage),
+                    passed: result.percentage >= 60,
+                });
+
                 return {
-                    quizResults: [result, ...state.quizResults].slice(0, 100), // Keep last 100
+                    quizResults: [result, ...state.quizResults].slice(0, 100),
                     userProgress: {
                         ...state.userProgress,
                         cognitiveMap: {
@@ -732,6 +962,8 @@ export const useAppStore = create<AppState>()(
             },
 
             saveMindMap: (mindMap) => {
+                // ── Companion Event: Mind Map Created ─────────────────────
+                dispatchCompanionEvent('mind_map_created', { topic: mindMap.topic });
                 set((state) => ({
                     mindMaps: {
                         ...state.mindMaps,

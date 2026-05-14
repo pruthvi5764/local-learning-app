@@ -1,7 +1,9 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">LearnEng</string>
-    <string name="title_activity_main">LearnEng</string>
-    <string name="package_name">com.learneng.app</string>
-    <string name="custom_url_scheme">com.learneng.app</string>
+    <string name="app_name">CORE</string>
+    <string name="title_activity_main">CORE</string>
+    <string name="package_name">core.learning</string>
+    <string name="custom_url_scheme">core.learning</string>
+    <string name="server_client_id">363077965220-lcgqpijo865olq9o9fbmp8ls8vbjq47q.apps.googleusercontent.com</string>
+    <string name="google_client_id">363077965220-lcgqpijo865olq9o9fbmp8ls8vbjq47q.apps.googleusercontent.com</string>
 </resources>

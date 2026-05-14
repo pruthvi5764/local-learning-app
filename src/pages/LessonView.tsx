@@ -1,4 +1,4 @@
-﻿import { useEffect, useState, useMemo, useRef } from "react";
+import { useEffect, useState, useMemo, useRef } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import ReactMarkdown from "react-markdown";
 import { useAppStore } from "@/store/useAppStore";
@@ -41,6 +41,7 @@ import { LessonVideoPlayer } from "@/components/lesson/LessonVideoPlayer";
 import { MarkdownRenderer } from "@/components/lesson/MarkdownRenderer";
 import { LessonControls, LANGUAGES } from "@/components/lesson/LessonControls";
 import { QuickNoteRenderer } from "@/components/lesson/QuickNoteRenderer";
+import type { VideoTranscript } from "@/types";
 
 
 // Custom hook for calculated read time
@@ -106,6 +107,14 @@ const getNoteKey = (cId: string | undefined, tId: string | undefined, sId: strin
     return `${cId || 'none'}-${tId || 'none'}-${sId || 'none'}`;
 };
 
+const buildVideoTranscript = (videoId: string, text: string): VideoTranscript => ({
+    videoId,
+    language: 'en',
+    text,
+    segments: [],
+    fetchedAt: Date.now()
+});
+
 export default function LessonView() {
     // ... existing store destructuring ...
     const { categoryId, topicId, subTopicId } = useParams();
@@ -130,7 +139,9 @@ export default function LessonView() {
         quizResults,
         learnerProfile,
         addXP,
-        userProgress
+        userProgress,
+        markSubTopicCompleted,
+        logTime
     } = useAppStore();
 
     const isQuickNote = categoryId === 'quick-notes-category';
@@ -162,7 +173,7 @@ export default function LessonView() {
     // -------------------------------------------------------------------------
     const [content, setContent] = useState<any>(null);
     const [videoContent, setVideoContent] = useState<string | null>(null);
-    const [videoTranscript, setVideoTranscript] = useState<string | null>(null);
+    const [videoTranscript, setVideoTranscript] = useState<VideoTranscript | null>(null);
     const [isLoading, setIsLoading] = useState(false);
 
     // Voice Hook
@@ -204,6 +215,32 @@ export default function LessonView() {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const [currentSituation, setCurrentSituation] = useState<any>(null);
     const [isMoodSyncing, setIsMoodSyncing] = useState(false);
+
+    // Pomodoro Timer State
+    const [isTimerRunning, setIsTimerRunning] = useState(false);
+    const [timerSeconds, setTimerSeconds] = useState(0);
+    const [isLessonCompleted, setIsLessonCompleted] = useState(currentSubTopic?.isCompleted || false);
+
+    useEffect(() => {
+        let interval: ReturnType<typeof setInterval>;
+        if (isTimerRunning) {
+            interval = setInterval(() => {
+                setTimerSeconds(s => s + 1);
+            }, 1000);
+        }
+        return () => clearInterval(interval);
+    }, [isTimerRunning]);
+
+    const handleCompleteLesson = () => {
+        if (!categoryId || !topicId || !currentSubTopic?.id) return;
+        setIsTimerRunning(false);
+        const minutesSpent = Math.max(1, Math.floor(timerSeconds / 60)); // Minimum 1 minute
+        logTime(categoryId, topicId, currentSubTopic.id, minutesSpent);
+        markSubTopicCompleted(categoryId, topicId, currentSubTopic.id);
+        setIsLessonCompleted(true);
+        // Reset timer
+        setTimerSeconds(0);
+    };
 
     const handleMoodSync = async () => {
         setIsMoodSyncing(true);
@@ -443,7 +480,7 @@ export default function LessonView() {
                 generateVideoNotes(video.id, video.title)
             ]);
 
-            setVideoTranscript(transcript);
+            setVideoTranscript(buildVideoTranscript(video.id, transcript));
             setVideoContent(notes);
 
             // Switch to video tab
@@ -671,7 +708,7 @@ export default function LessonView() {
         if (videoId && videoNotesCache[videoId]) {
             const cached = videoNotesCache[videoId];
             setVideoContent(cached.notes);
-            setVideoTranscript(cached.transcript);
+            setVideoTranscript(buildVideoTranscript(videoId, cached.transcript));
             return;
         }
         setIsVideoLoading(true);
@@ -688,7 +725,7 @@ export default function LessonView() {
                 if (videoNotesCache[bestVideo.id]) {
                     const cached = videoNotesCache[bestVideo.id];
                     setVideoContent(cached.notes);
-                    setVideoTranscript(cached.transcript);
+                    setVideoTranscript(buildVideoTranscript(bestVideo.id, cached.transcript));
                 } else {
                     const [meta, comments, transcript] = await Promise.all([
                         getVideoMetadata(bestVideo.id),
@@ -705,7 +742,7 @@ export default function LessonView() {
                             transcript
                         );
                         setVideoContent(notes);
-                        setVideoTranscript(transcript);
+                        setVideoTranscript(buildVideoTranscript(bestVideo.id, transcript));
                         cacheVideoNotes(bestVideo.id, notes, transcript);
                     }
                 }
@@ -825,6 +862,31 @@ export default function LessonView() {
                             <span className="text-sm font-semibold text-slate-200 truncate max-w-[150px]">
                                 {currentSubTopic?.title}
                             </span>
+                        </div>
+                        
+                        {/* Desktop Focus Timer */}
+                        <div className="ml-4 pl-4 border-l border-white/10 flex items-center gap-2">
+                            {!isLessonCompleted ? (
+                                <Button 
+                                    size="sm" 
+                                    variant={isTimerRunning ? "destructive" : "secondary"} 
+                                    className={cn("h-7 text-[10px] uppercase font-bold tracking-widest", isTimerRunning && "animate-pulse shadow-[0_0_15px_rgba(244,63,94,0.3)]")}
+                                    onClick={() => {
+                                        if (isTimerRunning) handleCompleteLesson();
+                                        else setIsTimerRunning(true);
+                                    }}
+                                >
+                                    {isTimerRunning ? (
+                                        <><Clock className="w-3 h-3 mr-1" /> Log Time ({Math.floor(timerSeconds/60)}m)</>
+                                    ) : (
+                                        <><Play className="w-3 h-3 mr-1 text-indigo-400" /> Focus Session</>
+                                    )}
+                                </Button>
+                            ) : (
+                                <span className="text-[10px] px-2 py-1 rounded-md font-bold uppercase tracking-widest bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center gap-1">
+                                    <CheckCircle2 className="w-3 h-3" /> Completed
+                                </span>
+                            )}
                         </div>
                     </div>
 
@@ -954,6 +1016,8 @@ export default function LessonView() {
                             setHudMode={setHudMode}
                             setIsSearchOpen={setIsSearchOpen}
                             videoContent={videoContent}
+                            videoTranscript={videoTranscript}
+                            learnerProfile={learnerProfile}
                             theme={theme}
                             onFeedback={handleVideoFeedback}
                             currentFeedback={videoId ? videoFeedback[videoId] : undefined}
@@ -1168,6 +1232,19 @@ export default function LessonView() {
                         <span className="text-xs font-semibold truncate w-full text-center">
                             {activeMobileTab === 'notes' ? currentSubTopic?.title : currentTopic?.title}
                         </span>
+                        {/* Mobile Focus Timer Mini */}
+                        {!isLessonCompleted ? (
+                             <button 
+                                onClick={() => isTimerRunning ? handleCompleteLesson() : setIsTimerRunning(true)}
+                                className={cn("text-[9px] font-bold uppercase tracking-widest mt-0.5 px-2 py-0.5 rounded-full transition-colors", isTimerRunning ? "text-white bg-rose-500 animate-pulse shadow-md" : "text-slate-400 bg-white/10 hover:bg-white/20")}
+                             >
+                                 {isTimerRunning ? `${Math.floor(timerSeconds/60)}m : Tap to Log` : "▶ Focus Timer"}
+                             </button>
+                        ) : (
+                            <span className="text-[9px] font-bold uppercase tracking-widest mt-0.5 text-emerald-400 flex items-center gap-1">
+                                <CheckCircle2 className="w-3 h-3" /> Done
+                            </span>
+                        )}
                     </div>
 
                     <div className="flex items-center gap-1">

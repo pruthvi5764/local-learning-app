@@ -88,8 +88,9 @@ export function LessonVoiceAssistant({
         };
 
         loadVoices();
-        if (window.speechSynthesis.onvoiceschanged !== undefined) {
-            window.speechSynthesis.onvoiceschanged = loadVoices;
+        const synthesis = typeof window !== 'undefined' ? window.speechSynthesis : undefined;
+        if (synthesis && synthesis.onvoiceschanged !== undefined) {
+            synthesis.onvoiceschanged = loadVoices;
         }
     }, [filteredLanguage]);
 

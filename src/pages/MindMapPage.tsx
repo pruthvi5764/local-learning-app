@@ -20,7 +20,10 @@ export default function MindMapPage() {
             <div className="absolute top-0 right-0 w-[600px] h-[600px] bg-indigo-500/5 rounded-full blur-[140px] -z-10 animate-pulse" />
             <div className="absolute bottom-0 left-0 w-[600px] h-[600px] bg-purple-500/5 rounded-full blur-[140px] -z-10" />
 
-            <div className="max-w-7xl mx-auto space-y-8 relative z-10 pb-20">
+            <div 
+                className="max-w-7xl mx-auto space-y-8 relative z-10 pb-20"
+                style={{ paddingTop: 'calc(1.5rem + var(--safe-area-inset-top))' }}
+            >
                 {/* Header */}
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 md:gap-8">
                     <div className="flex items-center gap-4 md:gap-6">

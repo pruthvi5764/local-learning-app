@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button'; // Assuming Button is available
 import { cn } from '@/lib/utils'; // Assuming cn is available
 
 import { WakeWordListener } from './WakeWordListener';
+import { useCompanionEvents } from '@/lib/companion-event-bridge';
 
 export function GlobalLoverCompanion() {
     const { lover, updateSimulatedLife, isChatOpen, setChatOpen, checkDreamState } = useLoverStore();
@@ -18,7 +19,10 @@ export function GlobalLoverCompanion() {
     const location = useLocation();
     const [bubbleText, setBubbleText] = useState<string | null>(null);
     const [watcherEnabled, setWatcherEnabled] = useState(false);
-    const [wakeEnabled, setWakeEnabled] = useState(false); // Wake Word State
+    const [wakeEnabled, setWakeEnabled] = useState(false);
+
+    // Phase 2: Mount event bridge — listens to all study events and drives companion reactions
+    useCompanionEvents();
 
     const hasCheckedDream = useRef(false);
     // Periodically update simulated life (every minute)

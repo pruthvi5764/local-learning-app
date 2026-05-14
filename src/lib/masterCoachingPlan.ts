@@ -149,7 +149,8 @@ function generatePhase(
     phaseNumber: 1 | 2 | 3 | 4 | 5,
     durationWeeks: number,
     startDate: Date,
-    studentInput: StudentInput
+    studentInput: StudentInput,
+    phaseTopics?: PhaseTopicAllocation[]
 ): PreparationPhase {
     const endDate = new Date(startDate);
     endDate.setDate(endDate.getDate() + (durationWeeks * 7));
@@ -260,7 +261,9 @@ function generatePhase(
         successCriteria: def.successCriteria,
         durationWeeks,
         startDate,
-        endDate
+        endDate,
+        // Forensic topic allocation
+        allocatedTopics: phaseTopics ?? []
     };
 }
 
@@ -269,7 +272,8 @@ function generatePhase(
  */
 function generateAllPhases(
     timeAllocation: TimeAllocation,
-    studentInput: StudentInput
+    studentInput: StudentInput,
+    topicsByPhase?: Record<1 | 2 | 3 | 4 | 5, PhaseTopicAllocation[]>
 ): PreparationPhase[] {
     const phases: PreparationPhase[] = [];
     let currentDate = new Date();
@@ -280,7 +284,8 @@ function generateAllPhases(
             phaseNumber,
             timeAllocation.phaseWeeks[i],
             currentDate,
-            studentInput
+            studentInput,
+            topicsByPhase?.[phaseNumber]
         );
         phases.push(phase);
         currentDate = phase.endDate;
@@ -376,6 +381,94 @@ function generatePacingNotes(studentInput: StudentInput): string[] {
 // MAIN PLAN GENERATION
 // ============================================================================
 
+// ============================================================================
+// FORENSIC TOPIC-TO-PHASE ALLOCATION (NEW - Advanced)
+// ============================================================================
+
+export interface PhaseTopicAllocation {
+    topicName: string;
+    subjectName: string;
+    evidenceScore: number;     // Appearances from forensic analysis
+    allocationReason: string;  // Why this phase
+}
+
+/**
+ * Distribute syllabus topics across 5 phases using forensic evidence scores.
+ *
+ * Phase 1 (Foundation):        High-evidence topics — student has the most real-world data on these
+ * Phase 2 (Depth):             High-medium evidence topics — build application on data-backed areas
+ * Phase 3 (Focus Rebalancing): Medium evidence topics — ensure breadth across the syllabus
+ * Phase 4 (Practice):          Low-medium evidence topics — fill structural gaps before exam
+ * Phase 5 (Revision):          Low/zero evidence topics + high-evidence critical callouts
+ */
+export function distributeTopicsToPhases(
+    exam: ExamTruth,
+    analysisReport: ExamAnalysisReport | undefined
+): Record<1 | 2 | 3 | 4 | 5, PhaseTopicAllocation[]> {
+    const phaseMap: Record<1 | 2 | 3 | 4 | 5, PhaseTopicAllocation[]> = {
+        1: [], 2: [], 3: [], 4: [], 5: []
+    };
+
+    // Build evidence lookup
+    const evidenceMap = new Map<string, number>();
+    if (analysisReport?.topicEvidence) {
+        for (const ev of analysisReport.topicEvidence) {
+            evidenceMap.set(ev.topicName.toLowerCase(), ev.appearances);
+        }
+    }
+
+    // Collect + score all topics
+    const scoredTopics: { subjectName: string; topicName: string; evidenceScore: number }[] = [];
+    exam.syllabus.subjects.forEach(subject => {
+        subject.topics.forEach(topic => {
+            scoredTopics.push({
+                subjectName: subject.name,
+                topicName: topic.name,
+                evidenceScore: evidenceMap.get(topic.name.toLowerCase()) ?? 0
+            });
+        });
+    });
+
+    if (scoredTopics.length === 0) return phaseMap;
+
+    // Sort descending by evidence
+    scoredTopics.sort((a, b) => b.evidenceScore - a.evidenceScore);
+
+    const total = scoredTopics.length;
+    // Proportional buckets: 25% / 25% / 20% / 20% / 10%
+    const cutoffs = [
+        Math.floor(total * 0.25),
+        Math.floor(total * 0.50),
+        Math.floor(total * 0.70),
+        Math.floor(total * 0.90),
+        total
+    ];
+
+    const phaseReasons: Record<number, string> = {
+        0: 'High-evidence area — strong exam data available',
+        1: 'Good evidence — explore depth with confidence',
+        2: 'Moderate evidence — broaden syllabus coverage',
+        3: 'Lower evidence — fill structural knowledge gaps',
+        4: 'Low/no prior data — ensure complete coverage'
+    };
+
+    scoredTopics.forEach((t, idx) => {
+        let bucketIdx = 0;
+        for (let i = 0; i < cutoffs.length; i++) {
+            if (idx < cutoffs[i]) { bucketIdx = i; break; }
+        }
+        const phase = (bucketIdx + 1) as 1 | 2 | 3 | 4 | 5;
+        phaseMap[phase].push({
+            topicName: t.topicName,
+            subjectName: t.subjectName,
+            evidenceScore: t.evidenceScore,
+            allocationReason: phaseReasons[bucketIdx]
+        });
+    });
+
+    return phaseMap;
+}
+
 export async function generateMasterCoachingPlan(
     exam: ExamTruth,
     analysisReport: ExamAnalysisReport,
@@ -388,8 +481,11 @@ export async function generateMasterCoachingPlan(
         analysisReport.confidence.overall
     );
 
-    // Generate phases
-    const phases = generateAllPhases(timeAllocation, studentInput);
+    // ── FORENSIC TOPIC ALLOCATION (NEW) ──────────────────────────────────────
+    const topicsByPhase = distributeTopicsToPhases(exam, analysisReport);
+
+    // Generate phases with embedded topic maps
+    const phases = generateAllPhases(timeAllocation, studentInput, topicsByPhase);
 
     // Generate notes
     const pacingNotes = generatePacingNotes(studentInput);
@@ -402,7 +498,7 @@ export async function generateMasterCoachingPlan(
     return {
         examId: exam.id,
         generatedAt: new Date(),
-        planVersion: 'step-3-v1',
+        planVersion: 'step-3-v2',
 
         examSummary: {
             examName: exam.name,

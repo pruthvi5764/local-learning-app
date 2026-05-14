@@ -36,7 +36,6 @@
         <domain includeSubdomains="true">youtu.be</domain>
         <domain includeSubdomains="true">youtube-nocookie.com</domain>
         <domain includeSubdomains="true">ytimg.com</domain>
-        <domain includeSubdomains="true">googleapis.com</domain>
 
         <!-- Google Fonts (loaded in index.html) -->
         <domain includeSubdomains="true">fonts.googleapis.com</domain>

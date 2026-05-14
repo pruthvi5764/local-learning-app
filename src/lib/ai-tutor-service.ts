@@ -12,6 +12,7 @@ export interface TutorContext {
     studentLevel: 'beginner' | 'intermediate' | 'advanced';
     learningStyle?: 'visual' | 'auditory' | 'kinesthetic' | 'reading';
     companionContext?: string; // Information about the active companion (Name, Stage)
+    videoTranscript?: string; // Full transcript of the video being watched
 }
 
 export interface ConceptExplanation {
@@ -332,6 +333,11 @@ Student Context:
 - Current Topic: ${context.currentTopic || 'General'}
 - Recent Concepts: ${context.recentConcepts.join(', ') || 'None'}
 ${context.companionContext ? `- Companion: ${context.companionContext} (Mention them occasionally)` : ''}
+${context.videoTranscript ? `
+VIDEO TRANSCRIPT KNOWLEDGE:
+The student is watching a video. Here is the full transcript for context. Use this to provide precise, video-specific answers:
+"${context.videoTranscript.substring(0, 20000)}..."
+` : ''}
 
 ${previousAttempts.length > 0 ? `
 Previous Explanation Attempts:
