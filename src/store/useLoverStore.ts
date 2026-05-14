@@ -79,6 +79,8 @@ interface LoverState {
     endEpisode: () => void;
     addPhotoToGallery: (photo: AIPhoto) => void;
     updateIntensity: (mood: LoverMood, intensity: number) => void;
+    isFocusing: boolean;
+    setFocusing: (isFocusing: boolean) => void;
 }
 
 const INITIAL_EMOTIONS: EmotionMemory = {
@@ -106,6 +108,9 @@ export const useLoverStore = create<LoverState>()(
             isChatOpen: false, // Default closed
             gallery: [],
             longTermMemory: {},
+            isFocusing: false,
+
+            setFocusing: (isFocusing) => set({ isFocusing }),
 
 
             // DREAM STATE Implementation

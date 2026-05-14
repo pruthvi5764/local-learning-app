@@ -2,6 +2,7 @@ import { useEffect, useState, useMemo, useRef } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import ReactMarkdown from "react-markdown";
 import { useAppStore } from "@/store/useAppStore";
+import { useLoverStore } from "@/store/useLoverStore";
 import { generateLessonContent, generateVisualSketch, analyzeUserSituation, detectAndTranslate, type TranslationTone } from "@/lib/ai-service";
 import { generateQuickNotes } from "@/lib/quick-notes-service";
 import { searchVideos, getVideoMetadata, generateVideoNotes, fetchVideoComments } from "@/lib/youtube-ai-service";
@@ -10,9 +11,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { voiceService } from "@/lib/voice-service";
 import {
-    ArrowLeft, CheckCircle2, ChevronLeft, ChevronRight, Clock, Code,
+    ArrowLeft, CheckCircle2, ChevronLeft, ChevronRight, Code,
     Edit2, GraduationCap, Layout, Loader2, Maximize, Menu, MessageSquare, Minimize,
-    Moon, MoreVertical, Move, PenTool, Play, Search, Settings, Share2, Sparkles,
+    Moon, MoreVertical, Move, PenTool, Search, Settings, Share2, Sparkles,
     Star, Sun, Video, Volume2, VolumeX, X, BookOpen, BrainCircuit, ArrowRight, CheckCircle, Bot, Download,
     Mic, Globe2
 } from "lucide-react";
@@ -216,31 +217,52 @@ export default function LessonView() {
     const [currentSituation, setCurrentSituation] = useState<any>(null);
     const [isMoodSyncing, setIsMoodSyncing] = useState(false);
 
-    // Pomodoro Timer State
-    const [isTimerRunning, setIsTimerRunning] = useState(false);
+
+
+
+    // Pomodoro / Focus Timer logic (Background only)
+    const [isTimerRunning, setIsTimerRunning] = useState(true);
     const [timerSeconds, setTimerSeconds] = useState(0);
+
     const [isLessonCompleted, setIsLessonCompleted] = useState(currentSubTopic?.isCompleted || false);
 
+    const { setFocusing } = useLoverStore();
+
     useEffect(() => {
-        let interval: ReturnType<typeof setInterval>;
-        if (isTimerRunning) {
+        let interval: any;
+        if (isTimerRunning && !isLessonCompleted) {
+            setFocusing(true);
             interval = setInterval(() => {
                 setTimerSeconds(s => s + 1);
             }, 1000);
+        } else {
+            setFocusing(false);
         }
-        return () => clearInterval(interval);
-    }, [isTimerRunning]);
+        return () => {
+            clearInterval(interval);
+            setFocusing(false);
+        };
+    }, [isTimerRunning, isLessonCompleted, setFocusing]);
 
-    const handleCompleteLesson = () => {
-        if (!categoryId || !topicId || !currentSubTopic?.id) return;
+    const handleCompleteLesson = async () => {
+        if (!currentTopic || !currentSubTopic) return;
+        await markSubTopicCompleted(currentTopic.id, currentSubTopic.id);
         setIsTimerRunning(false);
-        const minutesSpent = Math.max(1, Math.floor(timerSeconds / 60)); // Minimum 1 minute
-        logTime(categoryId, topicId, currentSubTopic.id, minutesSpent);
-        markSubTopicCompleted(categoryId, topicId, currentSubTopic.id);
         setIsLessonCompleted(true);
-        // Reset timer
-        setTimerSeconds(0);
     };
+
+
+
+
+
+
+
+
+
+
+
+
+
 
     const handleMoodSync = async () => {
         setIsMoodSyncing(true);
@@ -583,7 +605,7 @@ export default function LessonView() {
                     .then((markdown: string) => {
                         const data = {
                             title: currentSubTopic.title,
-                            sections: [{ type: 'intro', title: 'Quick Notes', content: markdown, icon: '⚡' }]
+                            sections: [{ type: 'intro', title: 'Quick Notes', content: markdown, icon: 'Ã¢Å¡Â¡' }]
                         };
                         setContent(data);
                         cacheLesson(contentKey, {
@@ -850,43 +872,10 @@ export default function LessonView() {
                                 <span className="text-[10px] text-indigo-400 font-bold uppercase tracking-widest opacity-80">
                                     {currentTopic?.title}
                                 </span>
-                                {content && (
-                                    <span className={cn(
-                                        "text-[9px] px-1.5 py-0.5 rounded-full font-bold uppercase tracking-tighter transition-all",
-                                        isOnline ? "bg-cyan-500/10 text-cyan-400 border border-cyan-500/20" : "bg-amber-500/10 text-amber-400 border border-amber-500/20"
-                                    )}>
-                                        {isOnline ? "● Cloud Sync" : "○ Offline Mode"}
-                                    </span>
-                                )}
                             </div>
                             <span className="text-sm font-semibold text-slate-200 truncate max-w-[150px]">
                                 {currentSubTopic?.title}
                             </span>
-                        </div>
-                        
-                        {/* Desktop Focus Timer */}
-                        <div className="ml-4 pl-4 border-l border-white/10 flex items-center gap-2">
-                            {!isLessonCompleted ? (
-                                <Button 
-                                    size="sm" 
-                                    variant={isTimerRunning ? "destructive" : "secondary"} 
-                                    className={cn("h-7 text-[10px] uppercase font-bold tracking-widest", isTimerRunning && "animate-pulse shadow-[0_0_15px_rgba(244,63,94,0.3)]")}
-                                    onClick={() => {
-                                        if (isTimerRunning) handleCompleteLesson();
-                                        else setIsTimerRunning(true);
-                                    }}
-                                >
-                                    {isTimerRunning ? (
-                                        <><Clock className="w-3 h-3 mr-1" /> Log Time ({Math.floor(timerSeconds/60)}m)</>
-                                    ) : (
-                                        <><Play className="w-3 h-3 mr-1 text-indigo-400" /> Focus Session</>
-                                    )}
-                                </Button>
-                            ) : (
-                                <span className="text-[10px] px-2 py-1 rounded-md font-bold uppercase tracking-widest bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center gap-1">
-                                    <CheckCircle2 className="w-3 h-3" /> Completed
-                                </span>
-                            )}
                         </div>
                     </div>
 
@@ -1163,7 +1152,7 @@ export default function LessonView() {
                                 <div className="absolute top-0 right-0 p-32 bg-orange-500/10 blur-[100px] rounded-full group-hover:bg-orange-500/20 transition-all" />
                                 <div className="relative z-10">
                                     <div className="w-16 h-16 rounded-2xl bg-orange-500/10 flex items-center justify-center mb-6 text-3xl group-hover:scale-110 transition-transform">
-                                        ⚡
+                                        Ã¢Å¡Â¡
                                     </div>
                                     <h3 className="text-3xl font-bold text-white mb-2">Rapid</h3>
                                     <p className="text-orange-400 font-medium tracking-wide text-sm mb-6 uppercase">Quick & Concise</p>
@@ -1187,7 +1176,7 @@ export default function LessonView() {
                                 <div className="absolute top-0 right-0 p-32 bg-purple-500/10 blur-[100px] rounded-full group-hover:bg-purple-500/20 transition-all" />
                                 <div className="relative z-10">
                                     <div className="w-16 h-16 rounded-2xl bg-purple-500/10 flex items-center justify-center mb-6 text-3xl group-hover:scale-110 transition-transform">
-                                        📚
+                                        Ã°Å¸â€œÅ¡
                                     </div>
                                     <h3 className="text-3xl font-bold text-white mb-2">Deep Dive</h3>
                                     <p className="text-purple-400 font-medium tracking-wide text-sm mb-6 uppercase">Comprehensive Mastery</p>
@@ -1209,45 +1198,26 @@ export default function LessonView() {
             {/* ========================================================================= */}
             <div className="md:hidden min-h-screen bg-[#020617] text-slate-100 pb-24 font-sans selection:bg-indigo-500/30 relative overflow-hidden">
                 {/* Background Orbs */}
-                <div className="fixed top-[-10%] right-[-10%] w-[300px] h-[300px] bg-indigo-600/20 rounded-full blur-[80px] pointer-events-none mix-blend-screen z-0 pointer-events-none" />
+                <div className="fixed top-[-10%] right-[-10%] w-[300px] h-[300px] bg-indigo-600/20 rounded-full blur-[80px] pointer-events-none mix-blend-screen z-0" />
                 <div className="fixed bottom-[-10%] left-[-10%] w-[300px] h-[300px] bg-purple-600/10 rounded-full blur-[80px] pointer-events-none z-0" />
-                {/* Slimmer Header: h-12 instead of h-16 */}
-                <header className="fixed top-0 left-0 right-0 h-12 bg-slate-950/95 backdrop-blur-md z-50 flex items-center justify-between px-4 border-b border-white/5">
-                    <Button variant="ghost" size="icon" onClick={() => navigate(-1)} className="rounded-full hover:bg-white/10 text-white h-8 w-8">
-                        <ArrowLeft className="h-4 w-4" />
-                    </Button>
 
-                    <div className="flex flex-col items-center flex-1 mx-2 overflow-hidden">
-                        <div className="flex items-center gap-1.5">
-                            <span className="text-[9px] uppercase tracking-widest text-indigo-400 font-bold truncate">
-                                {activeMobileTab === 'notes' ? "Study Roadmap" : "Lesson"}
-                            </span>
-                            {content && (
-                                <div className={cn(
-                                    "w-1.5 h-1.5 rounded-full",
-                                    isOnline ? "bg-cyan-500 animate-pulse" : "bg-amber-500"
-                                )} />
-                            )}
-                        </div>
+                <header className="fixed top-0 left-0 right-0 h-14 bg-[#020617]/80 backdrop-blur-xl border-b border-white/5 flex items-center justify-between px-4 z-[50]">
+                    <div className="flex items-center gap-3 w-1/4">
+                        <Button variant="ghost" size="icon" onClick={() => navigate(-1)} className="h-8 w-8 rounded-full text-slate-400">
+                            <ArrowLeft className="h-4 w-4" />
+                        </Button>
+                    </div>
+
+                    <div className="flex flex-col items-center justify-center flex-1 min-w-0 px-2">
+                        <span className="text-[9px] uppercase tracking-widest text-indigo-400 font-bold truncate">
+                            {activeMobileTab === 'notes' ? "Study Roadmap" : "Lesson"}
+                        </span>
                         <span className="text-xs font-semibold truncate w-full text-center">
                             {activeMobileTab === 'notes' ? currentSubTopic?.title : currentTopic?.title}
                         </span>
-                        {/* Mobile Focus Timer Mini */}
-                        {!isLessonCompleted ? (
-                             <button 
-                                onClick={() => isTimerRunning ? handleCompleteLesson() : setIsTimerRunning(true)}
-                                className={cn("text-[9px] font-bold uppercase tracking-widest mt-0.5 px-2 py-0.5 rounded-full transition-colors", isTimerRunning ? "text-white bg-rose-500 animate-pulse shadow-md" : "text-slate-400 bg-white/10 hover:bg-white/20")}
-                             >
-                                 {isTimerRunning ? `${Math.floor(timerSeconds/60)}m : Tap to Log` : "▶ Focus Timer"}
-                             </button>
-                        ) : (
-                            <span className="text-[9px] font-bold uppercase tracking-widest mt-0.5 text-emerald-400 flex items-center gap-1">
-                                <CheckCircle2 className="w-3 h-3" /> Done
-                            </span>
-                        )}
                     </div>
 
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1 w-1/4 justify-end">
                         <Button
                             variant="ghost"
                             size="icon"
@@ -1411,7 +1381,7 @@ export default function LessonView() {
                                                                         <span className="font-bold text-xs">{voice.name.replace(/Microsoft |Google /g, '')}</span>
                                                                         <div className="text-[10px] text-slate-500 flex items-center gap-1.5 mt-0.5">
                                                                             <span className="px-1 border border-white/10 rounded-sm text-[8px] uppercase font-medium">{voice.lang}</span>
-                                                                            <span>•</span>
+                                                                            <span>Ã¢â‚¬Â¢</span>
                                                                             <span className={cn(voice.name.includes("Google") ? "text-indigo-400 font-medium" : "text-slate-500")}>
                                                                                 {voice.name.includes("Google") ? "Premium AI" : "Standard"}
                                                                             </span>

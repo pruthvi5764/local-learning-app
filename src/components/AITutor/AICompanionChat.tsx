@@ -68,7 +68,9 @@ export function AICompanionChat({
         gallery,
         addPhotoToGallery,
         longTermMemory,
-        addFact
+        addFact,
+        isFocusing,
+        setFocusing
     } = useLoverStore();
 
     const { userProgress } = useAppStore();
@@ -89,7 +91,11 @@ export function AICompanionChat({
     const emojiPickerRef = useRef<HTMLDivElement>(null);
 
     const [isAgentSpeaking, setIsAgentSpeaking] = useState(false);
-    const [isFocusing, setIsFocusing] = useState(false);
+
+    const toggleFocusMode = () => {
+        setFocusing(!isFocusing);
+    };
+
     const userMessageCountRef = useRef(0); // Phase 3: message counter for deep extraction
 
     // Sync voice service state
@@ -100,14 +106,7 @@ export function AICompanionChat({
         return removeListener;
     }, []);
 
-    const toggleFocusMode = () => {
-        setIsFocusing(!isFocusing);
-        if (!isFocusing) {
-            toast.success("Focus Mode: ON. I'll stay quiet.");
-        } else {
-            toast.info("Focus Mode: OFF.");
-        }
-    };
+
 
     useEffect(() => {
         const handleClickOutside = (event: MouseEvent) => {
@@ -422,16 +421,11 @@ export function AICompanionChat({
                     onClick={() => setMinimized(false)}
                     className={cn(
                         "rounded-full w-14 h-14 shadow-[0_0_20px_rgba(99,102,241,0.5)] border border-white/20 hover:scale-110 transition-all duration-300",
-                        isFocusing
-                            ? "bg-indigo-600 ring-2 ring-indigo-400 animate-pulse"
-                            : "bg-gradient-to-tr from-indigo-600 to-violet-600"
+                        "bg-gradient-to-tr from-indigo-600 to-violet-600"
                     )}
                 >
-                    {isFocusing ? (
-                        <BrainCircuit className="h-7 w-7 text-white drop-shadow-md" />
-                    ) : (
-                        <Heart className="h-6 w-6 fill-white drop-shadow-md animate-pulse" />
-                    )}
+                    <Heart className="h-6 w-6 fill-white drop-shadow-md animate-pulse" />
+
                 </Button>
             </div>
         );

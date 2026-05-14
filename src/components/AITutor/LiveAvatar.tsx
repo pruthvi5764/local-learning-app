@@ -8,12 +8,11 @@ interface LiveAvatarProps {
     alt: string;
     isSpeaking: boolean;
     mood: string; // 'happy', 'sad', 'angry' etc
-    isFocusing?: boolean; // NEW: Focus Mode
     initial?: string; // NEW: Initial for fallback
-    className?: string;
+    isFocusing?: boolean;
 }
 
-export function LiveAvatar({ src, alt, isSpeaking, mood, isFocusing = false, initial, className }: LiveAvatarProps) {
+export function LiveAvatar({ src, alt, isSpeaking, mood, initial, className, isFocusing }: LiveAvatarProps) {
     // Refs for gaze tracking
     const containerRef = useRef<HTMLDivElement>(null);
     const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
@@ -121,27 +120,24 @@ export function LiveAvatar({ src, alt, isSpeaking, mood, isFocusing = false, ini
                     transition={{ duration: 0.1 }}
                 />
 
-                {/* FOCUS MODE: Virtual Glasses Overlay */}
+                {/* Virtual Focus Glasses Overlay */}
                 {isFocusing && (
                     <motion.div
-                        initial={{ opacity: 0, y: -20 }}
-                        animate={{
-                            opacity: 1,
-                            y: [0, -2, 0] // Gentle bobbing sync with breath
-                        }}
-                        transition={{
-                            opacity: { duration: 0.5 },
-                            y: { duration: 4, repeat: Infinity, ease: "easeInOut" } // Match breath cycle
-                        }}
-                        exit={{ opacity: 0, y: -20 }}
-                        className="absolute inset-x-0 top-[30%] flex justify-center pointer-events-none"
+                        initial={{ opacity: 0, scale: 0.8 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        className="absolute inset-0 z-20 pointer-events-none"
                     >
-                        {/* CSS-only minimal glasses or SVG */}
-                        <div className="w-[70%] h-8 border-2 border-indigo-400/80 rounded-full flex items-center justify-center bg-indigo-500/10 backdrop-blur-[1px] shadow-[0_4px_10px_rgba(99,102,241,0.3)]">
-                            <div className="w-4 h-1 bg-indigo-400/50 rounded-full" /> {/* Bridge */}
+                        {/* Futuristic Lens Frames */}
+                        <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-4/5 h-1/4 border-2 border-indigo-400/50 rounded-full flex justify-around p-1 backdrop-blur-[1px] bg-indigo-500/10">
+                            <div className="w-2/5 h-full border border-indigo-300/40 rounded-full bg-gradient-to-tr from-cyan-400/10 to-indigo-500/10" />
+                            <div className="w-2/5 h-full border border-indigo-300/40 rounded-full bg-gradient-to-tr from-cyan-400/10 to-indigo-500/10" />
                         </div>
+                        {/* Glowing focus light */}
+                        <div className="absolute top-1/4 left-1/2 -translate-x-1/2 w-full h-1/2 bg-indigo-500/5 blur-xl animate-pulse" />
                     </motion.div>
                 )}
+
+
             </motion.div>
 
             {/* Speaking Aura - Refined Vision UI Glow */}
