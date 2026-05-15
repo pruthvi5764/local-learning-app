@@ -159,56 +159,7 @@ async function generateWithOpenAICompatible(prompt: string, apiKey: string, mode
   return data.choices[0].message.content;
 }
 
-async function generateWithGemini(prompt: string, apiKey: string, modelName: string = 'gemini-2.0-flash-exp', images: string[] = []): Promise<string> {
-  // Google Generative AI REST API
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
-
-  const parts: any[] = [{ text: prompt }];
-
-  // Add images if present
-  if (images && images.length > 0) {
-    images.forEach(base64Image => {
-      // Remove prefix if present (data:image/jpeg;base64,)
-      const cleanBase64 = base64Image.replace(/^data:image\/(png|jpeg|webp);base64,/, "");
-      parts.push({
-        inlineData: {
-          mimeType: "image/jpeg",
-          data: cleanBase64
-        }
-      });
-    });
-  }
-
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      contents: [{
-        parts: parts
-      }],
-      generationConfig: {
-        temperature: 0.7,
-        maxOutputTokens: 8192,
-      }
-    })
-  });
-
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`Gemini API error (${response.status}): ${errorText}`);
-  }
-
-  const data = await response.json();
-
-  // Extract text from Gemini response structure
-  if (data.candidates && data.candidates.length > 0 && data.candidates[0].content && data.candidates[0].content.parts.length > 0) {
-    return data.candidates[0].content.parts[0].text;
-  } else {
-    throw new Error('Gemini response format unexpected or empty.');
-  }
-}
+// --- Vision Analysis Service ---
 
 // --- Vision Analysis Service ---
 
@@ -297,7 +248,7 @@ export async function validateApiKey(provider: 'groq' | 'openai' | 'youtube', ke
 export async function generateWithFallback(
   prompt: string,
   options?: { provider?: string; model?: string },
-  images: string[] = [] // New optional argument
+  images: string[] = []
 ): Promise<string> {
   const { aiSettings } = useAppStore.getState();
 
@@ -306,62 +257,62 @@ export async function generateWithFallback(
 
   const openaiKey = aiSettings.openaiApiKey || (aiSettings.provider === 'openai' ? aiSettings.apiKey : '') || import.meta.env.VITE_OPENAI_API_KEY || '';
   const groqKey = aiSettings.groqApiKey || import.meta.env.VITE_GROQ_API_KEY || '';
-  // Fallback: check if apiKey field holds a google key if provider is unknown or generic
-  const geminiKey = (aiSettings.provider === 'gemini' ? aiSettings.apiKey : '') || import.meta.env.VITE_GEMINI_API_KEY || '';
-
-  // Helper to try Gemini
-  const tryGemini = async () => {
-    if (geminiKey) {
-      // Ensure we don't pass a Llama/GPT model to Gemini
-      // Use 'gemini-1.5-flash-latest' for the best stability in v1/v1beta
-      const safeModel = (preferredModel && preferredModel.includes('gemini'))
-        ? preferredModel
-        : 'gemini-1.5-flash-latest'; 
-
-      console.log(`✨ Attempting Gemini (${safeModel})...`);
-      return await generateWithGemini(prompt, geminiKey, safeModel);
-    }
-    throw new Error("Gemini API key missing");
-  };
 
   // Helper to try Groq
   const tryGroq = async () => {
     if (groqKey) {
-      console.log(`🚀 Attempting Groq...`);
-      // Force a Groq-compatible model if the requested one is clearly OpenAI or generic
-      const safeModel = (preferredModel?.includes('gpt') || !preferredModel || preferredModel.includes('gemini'))
+      const safeModel = (preferredModel?.includes('gpt') || !preferredModel)
         ? 'llama-3.1-8b-instant'
         : preferredModel;
-
       return await generateWithGroq(prompt, groqKey, safeModel, images);
     }
     throw new Error("Groq API key missing");
   };
 
-  // Skipping edit until store is viewed.
   const tryOpenAI = async () => {
     if (openaiKey) {
-      console.log(`🧠 Attempting OpenAI...`);
-      // Use proxy path '/api/openai' instead of direct URL
       const baseUrl = aiSettings.baseUrl || '/api/openai';
       return await generateWithOpenAICompatible(prompt, openaiKey, preferredModel || 'gpt-4o', baseUrl);
     }
     throw new Error("OpenAI API key missing");
   };
 
-  // --- CASCADING EXECUTION ENGINE ---
+  const tryProxy = async (provider: string): Promise<string> => {
+    const { auth } = await import('./firebase');
+    const currentUser = auth.currentUser;
+    if (!currentUser) throw new Error('Proxy unavailable: not authenticated');
+
+    const idToken = await currentUser.getIdToken();
+    const safeModel = provider === 'groq'
+      ? ((preferredModel?.includes('gpt') || !preferredModel) ? 'llama-3.1-8b-instant' : preferredModel)
+      : (preferredModel || 'gpt-4o');
+
+    const response = await fetch('/api/ai-proxy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${idToken}` },
+      body: JSON.stringify({ prompt, provider, model: safeModel, images: images.length > 0 ? images : undefined }),
+    });
+
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({ error: response.statusText }));
+      if (err.code === 'KEY_MISSING') throw new Error(`${provider} API key missing`);
+      throw new Error(`Proxy error: ${err.error || response.statusText}`);
+    }
+    const data = await response.json();
+    return data.result;
+  };
+
+  const tryProxyGroq = () => tryProxy('groq');
+  const tryProxyOpenAI = () => tryProxy('openai');
+
   const attempts: (() => Promise<string>)[] = [];
   
   if (preferredProvider === 'groq') {
-    attempts.push(tryGroq, tryOpenAI);
-    if (aiSettings.provider === 'gemini') attempts.push(tryGemini); // Only fallback if Gemini is explicitly in settings
+    attempts.push(tryProxyGroq, tryGroq, tryProxyOpenAI, tryOpenAI);
   } else if (preferredProvider === 'openai') {
-    attempts.push(tryOpenAI, tryGroq);
-    if (aiSettings.provider === 'gemini') attempts.push(tryGemini);
-  } else if (preferredProvider === 'gemini') {
-    attempts.push(tryGemini, tryGroq, tryOpenAI);
+    attempts.push(tryProxyOpenAI, tryOpenAI, tryProxyGroq, tryGroq);
   } else {
-    attempts.push(tryGroq, tryOpenAI); // Standard fallback without Gemini
+    attempts.push(tryProxyGroq, tryGroq, tryProxyOpenAI, tryOpenAI);
   }
 
   let lastError = null;
@@ -370,20 +321,15 @@ export async function generateWithFallback(
       return await attempt();
     } catch (e: any) {
       lastError = e;
-      if (e.message.includes('API key missing')) {
-        continue; // Don't log spam for missing keys, just try next
-      }
+      if (e.message.includes('API key missing') || e.message.includes('Proxy unavailable')) continue;
       
-      const providerName = attempt === tryGroq ? 'Groq' : attempt === tryOpenAI ? 'OpenAI' : 'Gemini';
+      const providerName = (attempt === tryGroq || attempt === tryProxyGroq) ? 'Groq' : 'OpenAI';
       console.warn(`⚠️ ${providerName} attempt failed: ${e.message}.`);
-      
-      toast.warning(`${providerName} Failed`, {
-        description: `Falling back to next available provider...`
-      });
+      toast.warning(`${providerName} Failed`, { description: `Falling back...` });
     }
   }
 
-  throw lastError || new Error("All AI providers failed. Please check your API keys in Settings.");
+  throw lastError || new Error("All AI providers failed. Check your API keys.");
 }
 
 // --- JSON Parsing Helper (MUST BE DEFINED BEFORE USE) ---
@@ -2084,7 +2030,7 @@ export async function generateMindMap(topic: string): Promise<{ nodes: any[]; ed
     
     Output the analysis text first, then the JSON.`;
 
-    // Use user's preferred provider (Vertex/Gemini if selected)
+    // Use system-level AI orchestration (Groq/OpenAI)
     const response = await generateWithFallback(prompt, { model: 'llama-3.3-70b-versatile' });
 
     // safeJsonParse will ignore the PHASE 1 analysis text and find the JSON object.
@@ -2128,7 +2074,7 @@ export async function expandMindMapNode(topic: string, subTopic: string): Promis
     - Edges MUST start from "root" (which represents the Sub-Topic node).
     - Labels should be insightful and specific.`;
 
-    // Use user's preferred provider (Vertex/Gemini if selected)
+    // Use system-level AI orchestration (Groq/OpenAI)
     const response = await generateWithFallback(prompt, { model: 'llama-3.3-70b-versatile' });
 
     return safeJsonParse(response);

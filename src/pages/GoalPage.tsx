@@ -8,8 +8,8 @@ import { Label } from "@/components/ui/label";
 import { ArrowLeft, Target, Calendar, Clock, Sparkles, ChevronRight, CheckCircle2, TrendingUp, AlertCircle, Bookmark, BrainCircuit } from "lucide-react";
 import { SegmentedProgressBar } from "@/components/ui/segmented-progress-bar";
 import { StudyTrendChart } from "@/components/ui/StudyTrendChart";
-import { StudyHeatmap } from "@/components/ui/StudyHeatmap";
-import { SkillRadarChart } from "@/components/ui/SkillRadarChart";
+import { ProductivityAnalyticsModal } from "@/components/ui/ProductivityAnalyticsModal";
+import { BarChart3 } from "lucide-react";
 import { ResistanceAnalysis } from "@/components/ui/ResistanceAnalysis";
 import { BadgeVault } from "@/components/ui/BadgeVault";
 import { PerformanceReportModal } from "@/components/ui/PerformanceReportModal";
@@ -95,18 +95,22 @@ export default function GoalPage() {
             </div>
 
             <div className="max-w-4xl mx-auto space-y-12 relative z-10 pb-24">
-                {/* Hero section */}
-                <div className="px-2">
-                    <h1 className="text-2xl font-black text-white leading-tight tracking-tighter mb-2">
-                        Intelligent Prioritization
-                    </h1>
-                    <p className="text-sm text-slate-500 font-bold max-w-md">Assign importance to your pathways to focus your daily commitment where it matters most.</p>
-                </div>
-
-                {/* Global Productivity & Mastery Matrix */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-12">
-                    <StudyHeatmap />
-                    <SkillRadarChart />
+                {/* Hero section with Analytics Trigger */}
+                <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 px-2">
+                    <div>
+                        <h1 className="text-2xl font-black text-white leading-tight tracking-tighter mb-2">
+                            Intelligent Prioritization
+                        </h1>
+                        <p className="text-sm text-slate-500 font-bold max-w-md">Assign importance to your pathways to focus your daily commitment where it matters most.</p>
+                    </div>
+                    <ProductivityAnalyticsModal 
+                        trigger={
+                            <Button className="h-12 px-8 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white font-black uppercase tracking-widest text-[10px] gap-3 shadow-xl shadow-indigo-600/20 active:scale-95 transition-all">
+                                <BarChart3 className="h-4 w-4" />
+                                View Productivity Insights
+                            </Button>
+                        }
+                    />
                 </div>
 
                 {/* Main Content */}

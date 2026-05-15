@@ -80,7 +80,7 @@ const MOCK_SQUADS: Squad[] = [
         id: 'p1',
         name: 'AI Travel Planner',
         type: 'project',
-        description: 'Building a travel itinerary generator using Gemini API and React. Need someone to help with the map integration.',
+        description: 'Building a travel itinerary generator using AI SDK and React. Need someone to help with the map integration.',
         authorName: 'Sarah Jenkins',
         tags: ['React', 'AI', 'Maps'],
         lookingFor: ['Frontend Dev', 'UX Designer'],
@@ -446,4 +446,3 @@ export const useCommunityStore = create<CommunityState>()(
         }
     )
 );
-

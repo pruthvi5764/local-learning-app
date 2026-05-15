@@ -17,17 +17,14 @@ export function AppLayout() {
     const [showVoiceOrb, setShowVoiceOrb] = useState(false); // Orb State
     const location = useLocation();
 
-    const {
-        isAssistantOpen,
-        toggleAssistant,
-        isDoubtResolverOpen,
-        closeDoubtResolver,
-        aiSettings,
-        isSetupCompanionOpen,
-        openSetupCompanion,
-        layoutConfig,
-        setupCompanionProvider
-    } = useAppStore();
+    const isAssistantOpen = useAppStore(state => state.isAssistantOpen);
+    const toggleAssistant = useAppStore(state => state.toggleAssistant);
+    const isDoubtResolverOpen = useAppStore(state => state.isDoubtResolverOpen);
+    const closeDoubtResolver = useAppStore(state => state.closeDoubtResolver);
+    const aiSettings = useAppStore(state => state.aiSettings);
+    const isSetupCompanionOpen = useAppStore(state => state.isSetupCompanionOpen);
+    const openSetupCompanion = useAppStore(state => state.openSetupCompanion);
+    const user = useAppStore(state => state.user);
 
     const { setChatOpen } = useLoverStore();
     const isMobile = useIsMobile();
@@ -62,15 +59,18 @@ export function AppLayout() {
         };
     }, [isAssistantOpen, isDoubtResolverOpen, toggleAssistant, closeDoubtResolver]);
 
-    // Auto-trigger setup if no keys are found
+    // Auto-trigger setup only on initial load if no keys are found
     useEffect(() => {
-        if (!aiSettings.groqApiKey && !isSetupCompanionOpen) {
+        if (!aiSettings.groqApiKey && !isSetupCompanionOpen && user) {
             const timer = setTimeout(() => {
-                openSetupCompanion();
-            }, 1000);
+                // Only open if still missing after a delay to avoid flicker during hydration
+                if (!useAppStore.getState().aiSettings.groqApiKey) {
+                    openSetupCompanion();
+                }
+            }, 2000);
             return () => clearTimeout(timer);
         }
-    }, [aiSettings, isSetupCompanionOpen, openSetupCompanion]);
+    }, [user, openSetupCompanion]);
 
     const isDashboard = location.pathname === '/';
     // Remove default padding for dashboard to allow full bleed

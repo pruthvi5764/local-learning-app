@@ -101,7 +101,7 @@ export const VideoDoubtSolver = ({
         setIsLoading(true);
 
         try {
-            // Build the full conversation as a prompt — works with ANY provider (Groq/Gemini/OpenAI)
+            // Build the full conversation as a prompt — works with ANY provider (Groq/OpenAI)
             const systemCtx = buildSystemContext(
                 videoTranscript,
                 topicTitle,

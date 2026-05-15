@@ -24,8 +24,8 @@ export function AISettings() {
         setSaved(false);
     };
 
-    const handleProviderChange = (provider: 'openai' | 'gemini' | 'groq') => {
-        const defaultModel = provider === 'openai' ? 'gpt-4o-mini' : 'gemini-1.5-flash';
+    const handleProviderChange = (provider: 'openai' | 'groq') => {
+        const defaultModel = provider === 'openai' ? 'gpt-4o-mini' : 'llama-3.3-70b-versatile';
 
         setFormData(prev => ({
             ...prev,
@@ -38,10 +38,11 @@ export function AISettings() {
     const handleSave = () => {
         const cleanedData = {
             provider: formData.provider,
-            apiKey: formData.apiKey.trim(),
             model: formData.model.trim(),
             baseUrl: formData.baseUrl?.trim(),
-            youtubeApiKey: formData.youtubeApiKey?.trim()
+            youtubeApiKey: formData.youtubeApiKey?.trim(),
+            openaiApiKey: formData.openaiApiKey?.trim(),
+            groqApiKey: formData.groqApiKey?.trim()
         };
         setAISettings(cleanedData);
         setSaved(true);
@@ -69,7 +70,6 @@ export function AISettings() {
                         onChange={(e) => handleProviderChange(e.target.value as any)}
                     >
                         <option value="openai">OpenAI (Restricted)</option>
-                        <option value="gemini">Google Gemini (Recommended)</option>
                         <option value="groq">Groq (Ultra Fast)</option>
                     </select>
                 </div>
@@ -79,20 +79,20 @@ export function AISettings() {
                     <div className="flex justify-between items-center">
                         <label className="text-sm font-medium">API Key</label>
                         <a
-                            href={formData.provider === 'openai' ? "https://platform.openai.com/api-keys" : "https://aistudio.google.com/app/apikey"}
+                            href={formData.provider === 'openai' ? "https://platform.openai.com/api-keys" : "https://console.groq.com/keys"}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="text-xs text-blue-500 hover:underline flex items-center gap-1"
                         >
-                            Get {formData.provider === 'openai' ? 'OpenAI' : 'Gemini'} Key ↗
+                            Get {formData.provider === 'openai' ? 'OpenAI' : 'Groq'} Key ↗
                         </a>
                     </div>
                     <div className="relative">
                         <Input
                             type="password"
-                            placeholder={formData.provider === 'openai' ? "sk-..." : "AIza..."}
-                            value={formData.apiKey}
-                            onChange={(e) => handleChange('apiKey', e.target.value)}
+                            placeholder={formData.provider === 'openai' ? "sk-..." : "gsk_..."}
+                            value={formData.provider === 'openai' ? formData.openaiApiKey : formData.groqApiKey}
+                            onChange={(e) => handleChange(formData.provider === 'openai' ? 'openaiApiKey' : 'groqApiKey', e.target.value)}
                             className="pr-10"
                         />
                         <Key className="absolute right-3 top-3 h-4 w-4 text-muted-foreground" />
@@ -104,12 +104,11 @@ export function AISettings() {
                     <label className="text-sm font-medium">Model (Restricted)</label>
                     <Input
                         disabled
-                        value={formData.provider === 'openai' ? 'gpt-4o-mini' : 'gemini-1.5-flash'}
+                        value={formData.provider === 'openai' ? 'gpt-4o-mini' : 'llama-3.3-70b-versatile'}
                         className="bg-muted opacity-80"
                     />
                     <p className="text-xs text-muted-foreground">
-                        {formData.provider === 'openai' && 'Restricted to GPT-4o Mini.'}
-                        {(formData.provider === 'gemini') && 'Restricted to Gemini 1.5 Flash.'}
+                        {formData.provider === 'openai' ? 'Restricted to GPT-4o Mini.' : 'Restricted to Llama 3.3 70B.'}
                     </p>
                 </div>
 

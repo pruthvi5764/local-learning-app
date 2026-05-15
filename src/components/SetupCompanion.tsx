@@ -1,75 +1,85 @@
 import { useState, useEffect } from 'react';
 import { useAppStore } from '@/store/useAppStore';
-import { Bot, X, Check, ArrowRight, ExternalLink, Key, Loader2, Play, Sparkles, MessageSquare, Target } from 'lucide-react';
+import { Bot, X, ExternalLink, Loader2, Sparkles, CheckCircle2, XCircle, Brain, Youtube, Zap } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ApiKeyInput } from './ApiKeyInput';
-
-type Step = 'welcome' | 'scan' | 'guide-groq' | 'guide-openai' | 'guide-youtube' | 'success';
+import { connectGoogleYouTube } from '@/lib/google-oauth-service';
+import { saveApiKeys } from '@/lib/key-vault-service';
+import { clipboardMonitor } from '@/lib/clipboard-monitor';
 
 export const SetupCompanion = () => {
     const { aiSettings, setAISettings, isSetupCompanionOpen, closeSetupCompanion } = useAppStore();
-    const [step, setStep] = useState<Step>('welcome');
-    const [apiKey, setApiKey] = useState('');
-    const [isVerifying, setIsVerifying] = useState(false);
-    const [scanResult, setScanResult] = useState<string | null>(null);
+    const [isVerifying, setIsVerifying] = useState<string | null>(null);
+
+    const hasGroq = !!aiSettings.groqApiKey;
+    const hasOpenAI = !!aiSettings.openaiApiKey;
+    const hasYoutube = !!aiSettings.youtubeOAuthToken || !!aiSettings.youtubeApiKey;
 
     useEffect(() => {
-        if (isSetupCompanionOpen && step === 'welcome') {
-            const hasGroq = !!aiSettings.groqApiKey;
-            const hasOpenAI = !!aiSettings.openaiApiKey;
-            // logic
-        }
-    }, [isSetupCompanionOpen, aiSettings, step]);
+        if (!isSetupCompanionOpen) return;
+        
+        const unsubscribe = clipboardMonitor.subscribe(async (match) => {
+            await handleSaveKey(match.provider, match.key);
+        });
+        
+        return () => {
+            unsubscribe();
+            clipboardMonitor.stop();
+        };
+    }, [isSetupCompanionOpen]);
 
-    const handleScan = () => {
-        setStep('scan');
-        setTimeout(() => {
-            const hasGroq = !!aiSettings.groqApiKey;
-            const hasYoutube = !!aiSettings.youtubeApiKey;
-
-            if (hasGroq && hasYoutube) {
-                setScanResult("All systems nominal! You are ready.");
-                setStep('success');
-            } else if (hasGroq && !hasYoutube) {
-                setScanResult("AI is active! Let's connect YouTube.");
-                setTimeout(() => setStep('guide-youtube'), 1000);
-            } else {
-                setScanResult("I don't see any active AI keys yet.");
-            }
-        }, 1500);
-    };
-
-    const handleSaveKey = async (provider: 'groq' | 'openai' | 'youtube') => {
-        if (!apiKey.trim()) return;
-        setIsVerifying(true);
+    const handleSaveKey = async (provider: 'groq' | 'openai', keyToSave: string) => {
+        setIsVerifying(provider);
         try {
             const { validateApiKey } = await import('@/lib/ai-service');
-            const result = await validateApiKey(provider, apiKey);
+            const result = await validateApiKey(provider, keyToSave);
 
             if (result.valid) {
                 if (provider === 'groq') {
-                    setAISettings({ groqApiKey: apiKey, provider: 'groq', model: 'llama-3.3-70b-versatile' });
+                    setAISettings({ groqApiKey: keyToSave, provider: 'groq', model: 'llama-3.3-70b-versatile' });
+                    const user = useAppStore.getState().user;
+                    if (user?.uid) await saveApiKeys(user.uid, { groqKey: keyToSave });
                 } else if (provider === 'openai') {
-                    setAISettings({ openaiApiKey: apiKey, provider: 'openai', model: 'gpt-4o-mini' });
-                } else if (provider === 'youtube') {
-                    setAISettings({ youtubeApiKey: apiKey });
+                    setAISettings({ openaiApiKey: keyToSave, provider: 'openai', model: 'gpt-4o-mini' });
+                    const user = useAppStore.getState().user;
+                    if (user?.uid) await saveApiKeys(user.uid, { openaiKey: keyToSave });
                 }
-                setApiKey('');
-                setStep('success');
             } else {
-                setScanResult(result.message);
-                setStep('scan'); // Go back to scan/error state
+                console.warn(`[Vortex Setup] Invalid key detected for ${provider}.`);
             }
         } catch (error: any) {
-            setScanResult(`Verification error: ${error.message}`);
-            setStep('scan');
+            console.error(`[Vortex Setup] Verification error: ${error.message}`);
         } finally {
-            setIsVerifying(false);
+            setIsVerifying(null);
+        }
+    };
+
+    const handleConnectGoogle = async () => {
+        setIsVerifying('youtube');
+        try {
+            const result = await connectGoogleYouTube();
+            if (result.success && result.accessToken) {
+                const newSettings = {
+                    youtubeOAuthToken: result.accessToken,
+                    youtubeOAuthEmail: result.email,
+                    youtubeTokenExpiry: result.expiresAt
+                };
+                setAISettings(newSettings);
+                
+                const user = useAppStore.getState().user;
+                if (user?.uid) {
+                    await saveApiKeys(user.uid, newSettings);
+                }
+            }
+        } catch (error: any) {
+            console.error(`[Vortex Setup] Connection error: ${error.message}`);
+        } finally {
+            setIsVerifying(null);
         }
     };
 
     const openBrowser = (url: string) => {
+        clipboardMonitor.start(); // Start monitoring when they leave
         window.open(url, '_blank');
     };
 
@@ -81,115 +91,123 @@ export const SetupCompanion = () => {
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/80 backdrop-blur-sm p-0 md:p-4 overflow-y-auto"
+                className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4"
             >
-                <div className="w-full min-h-full md:min-h-0 flex items-center justify-center py-0 md:py-8">
-                    <motion.div
-                        initial={{ scale: 0.9, y: 20 }}
-                        animate={{ scale: 1, y: 0 }}
-                        exit={{ scale: 0.9, y: 20 }}
-                        className="w-full max-w-3xl bg-[#0F1115] border-t md:border border-white/10 rounded-t-3xl md:rounded-3xl shadow-2xl relative flex flex-col max-h-[100dvh] md:max-h-[85vh]"
-                    >
-                        {/* Header */}
-                        <div className="bg-gradient-to-r from-violet-600/20 to-indigo-600/20 p-4 md:p-6 border-b border-white/5 flex items-center gap-4 shrink-0">
-                            <div className="h-10 w-10 md:h-12 md:w-12 rounded-xl bg-violet-600 flex items-center justify-center text-white shadow-lg shadow-violet-600/20">
-                                <Bot className="h-6 w-6 md:h-7 md:w-7" />
+                <motion.div
+                    initial={{ scale: 0.95, y: 20 }}
+                    animate={{ scale: 1, y: 0 }}
+                    exit={{ scale: 0.95, y: 20 }}
+                    className="w-full max-w-4xl bg-[#0a0a0c] border border-white/10 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+                >
+                    {/* Header */}
+                    <div className="bg-gradient-to-r from-violet-900/40 to-indigo-900/40 p-6 border-b border-white/5 flex flex-col md:flex-row md:items-center justify-between gap-4 relative overflow-hidden">
+                        <div className="absolute inset-0 bg-white/5 mix-blend-overlay"></div>
+                        <div className="flex items-center gap-4 relative z-10">
+                            <div className="h-12 w-12 rounded-xl bg-gradient-to-br from-violet-600 to-indigo-600 flex items-center justify-center text-white shadow-[0_0_20px_rgba(139,92,246,0.3)]">
+                                <Sparkles className="h-6 w-6" />
                             </div>
-                            <div className="flex-1 min-w-0">
-                                <h2 className="text-lg md:text-xl font-bold text-white truncate">Vortex Setup Companion</h2>
+                            <div>
+                                <h2 className="text-xl font-bold text-white tracking-tight">Vortex Connection Wizard</h2>
+                                <p className="text-sm text-slate-400">Zero-paste automatic credential integration</p>
                             </div>
-                            <button onClick={closeSetupCompanion} className="p-2 hover:bg-white/5 rounded-full text-slate-500 hover:text-white">
-                                <X className="h-5 w-5" />
-                            </button>
+                        </div>
+                        <button onClick={closeSetupCompanion} className="absolute right-6 top-6 p-2 bg-black/20 hover:bg-white/10 rounded-full text-slate-400 hover:text-white transition-colors z-10">
+                            <X className="h-5 w-5" />
+                        </button>
+                    </div>
+
+                    <div className="p-6 md:p-8 flex-1 overflow-y-auto">
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                            {/* Groq Card */}
+                            <div className="bg-white/5 border border-white/10 rounded-2xl p-6 flex flex-col relative overflow-hidden group">
+                                <div className="absolute top-0 right-0 w-32 h-32 bg-orange-500/10 blur-3xl rounded-full -mr-16 -mt-16 transition-opacity duration-500 opacity-50 group-hover:opacity-100"></div>
+                                <div className="flex items-center justify-between mb-4">
+                                    <div className="flex items-center gap-3">
+                                        <div className="p-2.5 bg-orange-500/10 rounded-lg text-orange-400">
+                                            <Zap className="h-5 w-5" />
+                                        </div>
+                                        <h3 className="font-bold text-white">Groq AI</h3>
+                                    </div>
+                                    {hasGroq ? <CheckCircle2 className="h-5 w-5 text-emerald-400" /> : <XCircle className="h-5 w-5 text-slate-600" />}
+                                </div>
+                                <p className="text-sm text-slate-400 mb-6 flex-1">Ultra-fast inference engine for seamless conversational AI and instant responses.</p>
+                                
+                                {hasGroq ? (
+                                    <div className="py-2.5 px-4 bg-emerald-500/10 border border-emerald-500/20 rounded-xl text-center text-sm font-medium text-emerald-400">Connected</div>
+                                ) : (
+                                    <Button 
+                                        onClick={() => openBrowser('https://console.groq.com/keys')} 
+                                        className="w-full bg-orange-600/20 hover:bg-orange-600/30 text-orange-400 border border-orange-500/30"
+                                        disabled={isVerifying === 'groq'}
+                                    >
+                                        {isVerifying === 'groq' ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <ExternalLink className="w-4 h-4 mr-2" />}
+                                        Get Key & Auto-Detect
+                                    </Button>
+                                )}
+                            </div>
+
+                            {/* OpenAI Card */}
+                            <div className="bg-white/5 border border-white/10 rounded-2xl p-6 flex flex-col relative overflow-hidden group">
+                                <div className="absolute top-0 right-0 w-32 h-32 bg-emerald-500/10 blur-3xl rounded-full -mr-16 -mt-16 transition-opacity duration-500 opacity-50 group-hover:opacity-100"></div>
+                                <div className="flex items-center justify-between mb-4">
+                                    <div className="flex items-center gap-3">
+                                        <div className="p-2.5 bg-emerald-500/10 rounded-lg text-emerald-400">
+                                            <Brain className="h-5 w-5" />
+                                        </div>
+                                        <h3 className="font-bold text-white">OpenAI</h3>
+                                    </div>
+                                    {hasOpenAI ? <CheckCircle2 className="h-5 w-5 text-emerald-400" /> : <XCircle className="h-5 w-5 text-slate-600" />}
+                                </div>
+                                <p className="text-sm text-slate-400 mb-6 flex-1">Advanced reasoning engine for complex logic, deep analysis, and smart synthesis.</p>
+                                
+                                {hasOpenAI ? (
+                                    <div className="py-2.5 px-4 bg-emerald-500/10 border border-emerald-500/20 rounded-xl text-center text-sm font-medium text-emerald-400">Connected</div>
+                                ) : (
+                                    <Button 
+                                        onClick={() => openBrowser('https://platform.openai.com/api-keys')} 
+                                        className="w-full bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-400 border border-emerald-500/30"
+                                        disabled={isVerifying === 'openai'}
+                                    >
+                                        {isVerifying === 'openai' ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <ExternalLink className="w-4 h-4 mr-2" />}
+                                        Get Key & Auto-Detect
+                                    </Button>
+                                )}
+                            </div>
+
+                            {/* YouTube Card */}
+                            <div className="bg-white/5 border border-white/10 rounded-2xl p-6 flex flex-col relative overflow-hidden group">
+                                <div className="absolute top-0 right-0 w-32 h-32 bg-red-500/10 blur-3xl rounded-full -mr-16 -mt-16 transition-opacity duration-500 opacity-50 group-hover:opacity-100"></div>
+                                <div className="flex items-center justify-between mb-4">
+                                    <div className="flex items-center gap-3">
+                                        <div className="p-2.5 bg-red-500/10 rounded-lg text-red-400">
+                                            <Youtube className="h-5 w-5" />
+                                        </div>
+                                        <h3 className="font-bold text-white">YouTube</h3>
+                                    </div>
+                                    {hasYoutube ? <CheckCircle2 className="h-5 w-5 text-emerald-400" /> : <XCircle className="h-5 w-5 text-slate-600" />}
+                                </div>
+                                <p className="text-sm text-slate-400 mb-6 flex-1">Google OAuth connection for seamless educational video search and retrieval.</p>
+                                
+                                {hasYoutube ? (
+                                    <div className="py-2.5 px-4 bg-emerald-500/10 border border-emerald-500/20 rounded-xl text-center text-sm font-medium text-emerald-400">Connected</div>
+                                ) : (
+                                    <Button 
+                                        onClick={handleConnectGoogle} 
+                                        className="w-full bg-red-600/20 hover:bg-red-600/30 text-red-400 border border-red-500/30"
+                                        disabled={isVerifying === 'youtube'}
+                                    >
+                                        {isVerifying === 'youtube' ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Bot className="w-4 h-4 mr-2" />}
+                                        Connect via Google
+                                    </Button>
+                                )}
+                            </div>
                         </div>
 
-                        <div className="p-4 md:p-8 flex-1 overflow-y-auto flex flex-col">
-                            {step === 'welcome' && (
-                                <div className="text-center space-y-6 py-8">
-                                    <h3 className="text-xl font-bold text-white">Hello!</h3>
-                                    <Button onClick={handleScan}>Start Setup</Button>
-                                </div>
-                            )}
-
-                            {step === 'scan' && (
-                                <div className="text-center space-y-6 py-8">
-                                    {!scanResult ? <Loader2 className="animate-spin text-white h-8 w-8 mx-auto" /> : (
-                                        <div className="grid gap-4">
-                                            <p className="text-white">{scanResult}</p>
-                                            <Button onClick={() => setStep('guide-groq')}>Groq</Button>
-                                            <Button onClick={() => setStep('guide-youtube')}>YouTube</Button>
-                                        </div>
-                                    )}
-                                </div>
-                            )}
-
-                            {step === 'guide-youtube' && (
-                                <div className="flex flex-col lg:flex-row gap-6">
-                                    <div className="flex-1 space-y-4">
-                                        <h3 className="text-white font-bold">Enable YouTube API</h3>
-                                        <p className="text-sm text-slate-400">We can guide you step-by-step without leaving the app.</p>
-                                        <Button
-                                            onClick={() => {
-                                                localStorage.setItem('google_guide_active', 'true');
-                                                window.dispatchEvent(new Event('storage'));
-                                                window.open('https://console.cloud.google.com/welcome?project=_', '_blank');
-                                            }}
-                                            className="bg-purple-600 hover:bg-purple-700 w-full md:w-auto"
-                                        >
-                                            <Sparkles className="w-4 h-4 mr-2" /> Connect YouTube (Guided Setup)
-                                        </Button>
-                                        <div className="text-xs text-slate-500 text-center md:text-left">
-                                            - OR -
-                                        </div>
-                                        <Button
-                                            onClick={() => openBrowser('https://console.cloud.google.com/apis/library/youtube.googleapis.com?project=_')}
-                                            variant="outline"
-                                            size="sm"
-                                            className="text-xs w-full md:w-auto"
-                                        >
-                                            Open Enable Page (Manual)
-                                        </Button>
-                                    </div>
-                                    <div className="w-full lg:w-[300px] bg-white/5 p-4 rounded-xl">
-                                        <ApiKeyInput
-                                            value={apiKey}
-                                            onChange={setApiKey}
-                                            onSave={() => handleSaveKey('youtube')}
-                                            placeholder="Paste YouTube Key"
-                                            isVerifying={isVerifying}
-                                        />
-                                        <button onClick={() => setStep('scan')} className="w-full text-center text-slate-500 text-xs mt-2">Back</button>
-                                    </div>
-                                </div>
-                            )}
-
-                            {step === 'guide-groq' && (
-                                <div className="flex flex-col lg:flex-row gap-6">
-                                    <div className="flex-1 space-y-4">
-                                        <h3 className="text-white font-bold">Get Groq Key</h3>
-                                        <Button onClick={() => openBrowser('https://console.groq.com/keys')} variant="outline">Open Console</Button>
-                                    </div>
-                                    <div className="w-full lg:w-[300px] bg-white/5 p-4 rounded-xl">
-                                        <ApiKeyInput
-                                            value={apiKey}
-                                            onChange={setApiKey}
-                                            onSave={() => handleSaveKey('groq')}
-                                            placeholder="Paste Groq Key"
-                                            isVerifying={isVerifying}
-                                        />
-                                    </div>
-                                </div>
-                            )}
-
-                            {step === 'success' && (
-                                <div className="text-center py-8">
-                                    <h3 className="text-white font-bold text-2xl">Success!</h3>
-                                    <Button onClick={closeSetupCompanion} className="mt-4">Close</Button>
-                                </div>
-                            )}
+                        <div className="mt-8 text-center text-sm text-slate-500 border-t border-white/5 pt-6">
+                            When getting a key, just copy it to your clipboard. Vortex will automatically detect and secure it.
                         </div>
-                    </motion.div>
-                </div>
+                    </div>
+                </motion.div>
             </motion.div>
         </AnimatePresence>
     );

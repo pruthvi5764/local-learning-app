@@ -4,12 +4,89 @@ import { generateWithFallback } from "@/lib/ai-service";
 import { enhanceRankingWithTranscript, simulateTranscriptAnalysis } from './video-transcript-service';
 import { assessVideoQuality, enhanceRankingWithQuality } from './video-quality-service';
 import { enhanceRankingWithLanguage } from './multi-language-service';
+import { isTokenValid, refreshGoogleToken } from './google-oauth-service';
 
 // YouTube Data API Configuration
-const getYouTubeApiKey = () => {
-    const storeKey = useAppStore.getState().aiSettings.youtubeApiKey;
-    return storeKey || import.meta.env.VITE_YOUTUBE_API_KEY;
+const getYouTubeAuth = () => {
+    const aiSettings = useAppStore.getState().aiSettings;
+    return {
+        apiKey: aiSettings.youtubeApiKey || import.meta.env.VITE_YOUTUBE_API_KEY,
+        oauthToken: aiSettings.youtubeOAuthToken,
+        tokenExpiry: aiSettings.youtubeTokenExpiry
+    };
 };
+
+async function fetchYouTube(url: string, params: Record<string, string>, isRetry = false): Promise<Response> {
+    let { apiKey, oauthToken, tokenExpiry } = getYouTubeAuth();
+
+    // PHASE 4: Proactive Token Refresh
+    // Check if token is expired before making request
+    if (oauthToken && !isTokenValid(tokenExpiry) && !isRetry) {
+        console.log('🔄 YouTube token expired, attempting silent refresh...');
+        const refreshResult = await refreshGoogleToken();
+        if (refreshResult.success && refreshResult.accessToken) {
+            oauthToken = refreshResult.accessToken;
+            // Update store immediately
+            useAppStore.getState().setAISettings({
+                youtubeOAuthToken: refreshResult.accessToken,
+                youtubeOAuthEmail: refreshResult.email,
+                youtubeTokenExpiry: refreshResult.expiresAt
+            });
+            // Background vault sync
+            const user = useAppStore.getState().user;
+            if (user?.uid) {
+                import('./key-vault-service').then(m => m.saveApiKeys(user.uid, {
+                    youtubeOAuthToken: refreshResult.accessToken,
+                    youtubeOAuthEmail: refreshResult.email,
+                    youtubeTokenExpiry: refreshResult.expiresAt
+                }));
+            }
+        }
+    }
+
+    if (!apiKey && !oauthToken) throw new Error('YouTube auth not configured');
+
+    const searchParams = new URLSearchParams(params);
+    if (apiKey && !oauthToken) {
+        searchParams.append('key', apiKey);
+    }
+    
+    const headers: Record<string, string> = {};
+    if (oauthToken) {
+        headers['Authorization'] = `Bearer ${oauthToken}`;
+    }
+
+    const fullUrl = url.includes('?') ? `${url}&${searchParams}` : `${url}?${searchParams}`;
+    let response = await fetch(fullUrl, { headers });
+
+    // PHASE 4: Reactive Token Refresh (if Google expired it early or we got a 401)
+    if (response.status === 401 && oauthToken && !isRetry) {
+        console.log('🔄 YouTube API returned 401, forcing reactive token refresh...');
+        const refreshResult = await refreshGoogleToken();
+        if (refreshResult.success && refreshResult.accessToken) {
+            // Update store and vault
+            useAppStore.getState().setAISettings({
+                youtubeOAuthToken: refreshResult.accessToken,
+                youtubeOAuthEmail: refreshResult.email,
+                youtubeTokenExpiry: refreshResult.expiresAt
+            });
+            const user = useAppStore.getState().user;
+            if (user?.uid) {
+                import('./key-vault-service').then(m => m.saveApiKeys(user.uid, {
+                    youtubeOAuthToken: refreshResult.accessToken,
+                    youtubeOAuthEmail: refreshResult.email,
+                    youtubeTokenExpiry: refreshResult.expiresAt
+                }));
+            }
+            
+            // Retry fetch with new token
+            headers['Authorization'] = `Bearer ${refreshResult.accessToken}`;
+            response = await fetch(fullUrl, { headers });
+        }
+    }
+
+    return response;
+}
 const YOUTUBE_SEARCH_URL = "https://www.googleapis.com/youtube/v3/search";
 const YOUTUBE_VIDEOS_URL = "https://www.googleapis.com/youtube/v3/videos";
 const YOUTUBE_PLAYLIST_ITEMS_URL = "https://www.googleapis.com/youtube/v3/playlistItems";
@@ -59,30 +136,27 @@ const CACHE_DURATION = 60 * 60 * 1000; // 1 hour
 const CACHE_PREFIX = 'video_search_';
 
 async function searchYouTubeAPI(query: string, maxResults: number = 10, duration: string = 'medium', pageToken?: string): Promise<{ videos: YouTubeVideo[], nextPageToken?: string }> {
-    const apiKey = getYouTubeApiKey();
-    if (!apiKey) {
-        throw new Error('YouTube API key not configured');
-    }
-
-    const searchParams = new URLSearchParams({
+    const params: Record<string, string> = {
         part: 'snippet',
         q: `${query} tutorial programming learn`,
         type: 'video',
         maxResults: maxResults.toString(),
         order: 'relevance',
-        videoDuration: duration, // Use the passed duration
+        videoDuration: duration,
         videoDefinition: 'high',
         videoEmbeddable: 'true',
-        key: apiKey,
-    });
+    };
 
     if (pageToken) {
-        searchParams.append('pageToken', pageToken);
+        params.pageToken = pageToken;
     }
 
-    const searchResponse = await fetch(`${YOUTUBE_SEARCH_URL}?${searchParams}`);
+    const searchResponse = await fetchYouTube(YOUTUBE_SEARCH_URL, params);
 
     if (!searchResponse.ok) {
+        if (searchResponse.status === 401 || searchResponse.status === 403) {
+             throw new Error(`YouTube API error: ${searchResponse.status}. Your key or token might be expired.`);
+        }
         throw new Error(`YouTube API error: ${searchResponse.status}`);
     }
 
@@ -95,13 +169,10 @@ async function searchYouTubeAPI(query: string, maxResults: number = 10, duration
     const videoIds = searchData.items.map((item: any) => item.id.videoId).join(',');
 
     // Get detailed video statistics
-    const videosParams = new URLSearchParams({
+    const videosResponse = await fetchYouTube(YOUTUBE_VIDEOS_URL, {
         part: 'statistics,contentDetails',
         id: videoIds,
-        key: apiKey,
     });
-
-    const videosResponse = await fetch(`${YOUTUBE_VIDEOS_URL}?${videosParams}`);
     const videosData = await videosResponse.json();
 
     // Combine search results with statistics
@@ -131,12 +202,7 @@ async function searchYouTubeAPI(query: string, maxResults: number = 10, duration
 }
 
 async function searchShortsAPI(query: string, maxResults: number = 10, pageToken?: string): Promise<{ videos: YouTubeVideo[], nextPageToken?: string }> {
-    const apiKey = getYouTubeApiKey();
-    if (!apiKey) {
-        throw new Error('YouTube API key not configured');
-    }
-
-    const searchParams = new URLSearchParams({
+    const params: Record<string, string> = {
         part: 'snippet',
         q: `${query} #Shorts educational`,
         type: 'video',
@@ -145,15 +211,17 @@ async function searchShortsAPI(query: string, maxResults: number = 10, pageToken
         videoDuration: 'short',
         videoDefinition: 'high',
         videoEmbeddable: 'true',
-        key: apiKey,
-    });
+    };
 
     if (pageToken) {
-        searchParams.append('pageToken', pageToken);
+        params.pageToken = pageToken;
     }
 
-    const searchResponse = await fetch(`${YOUTUBE_SEARCH_URL}?${searchParams}`);
+    const searchResponse = await fetchYouTube(YOUTUBE_SEARCH_URL, params);
     if (!searchResponse.ok) {
+        if (searchResponse.status === 401 || searchResponse.status === 403) {
+             throw new Error(`YouTube API error: ${searchResponse.status}. Your key or token might be expired.`);
+        }
         throw new Error(`YouTube API error: ${searchResponse.status}`);
     }
 
@@ -163,13 +231,10 @@ async function searchShortsAPI(query: string, maxResults: number = 10, pageToken
     }
 
     const videoIds = searchData.items.map((item: any) => item.id.videoId).join(',');
-    const videosParams = new URLSearchParams({
+    const videosResponse = await fetchYouTube(YOUTUBE_VIDEOS_URL, {
         part: 'statistics,contentDetails',
         id: videoIds,
-        key: apiKey,
     });
-
-    const videosResponse = await fetch(`${YOUTUBE_VIDEOS_URL}?${videosParams}`);
     const videosData = await videosResponse.json();
 
     const videos: YouTubeVideo[] = searchData.items.map((item: any, index: number) => {
@@ -293,11 +358,11 @@ export async function getVideoForTopic(topic: string): Promise<string> {
     console.log('🎥 YouTube AI Service: Getting video for topic:', topic);
 
     let candidateVideos: YouTubeVideo[] = [];
-    const apiKey = getYouTubeApiKey();
+    const { apiKey, oauthToken } = getYouTubeAuth();
 
     // Step 1: Fetch REAL verified videos from YouTube API
     try {
-        if (apiKey) {
+        if (apiKey || oauthToken) {
             console.log('🔍 Step 1: Fetching candidate videos via YouTube API...');
             const result = await searchYouTubeAPI(topic, 10); // Fetch top 10 candidates
             candidateVideos = result.videos;
@@ -419,8 +484,8 @@ export async function searchVideos(topic: string, maxResults: number = 10, durat
 
     // Try YouTube API first
     try {
-        const apiKey = getYouTubeApiKey();
-        if (apiKey) {
+        const { apiKey, oauthToken } = getYouTubeAuth();
+        if (apiKey || oauthToken) {
             const { videos, nextPageToken } = await searchYouTubeAPI(topic, maxResults, duration, pageToken);
 
             if (videos.length > 0) {

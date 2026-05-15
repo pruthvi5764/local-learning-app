@@ -20,8 +20,7 @@ export default function SupportPage() {
     // Check if *any* relevant key is present
     const hasKey = !!(
         (aiSettings.provider === 'openai' && (aiSettings.openaiApiKey || aiSettings.apiKey)) ||
-        (aiSettings.provider === 'groq' && aiSettings.groqApiKey) ||
-        (aiSettings.provider === 'gemini' && aiSettings.apiKey)
+        (aiSettings.provider === 'groq' && aiSettings.groqApiKey)
     );
     const userLevel = userProgress.level;
 

@@ -87,7 +87,7 @@ export function LoverWatcher({ enabled, onToggle }: LoverWatcherProps) {
                 if (err.message && err.message.includes("Vision Analysis requires")) {
                     console.warn("Vision Analysis Stopped (Missing Key):", err.message);
                     setHasVisionError(true);
-                    toast.error("Lover Watcher Paused: Missing Google Gemini API Key.");
+                    toast.error("Lover Watcher Paused: Missing Vision-capable API Key.");
                 } else {
                     console.error("Analysis Loop Error:", err);
                 }

@@ -32,7 +32,9 @@ interface SidebarProps {
 }
 
 export function Sidebar({ onNavigate }: SidebarProps) {
-    const { categories, userProgress, setUser } = useAppStore();
+    const categories = useAppStore(state => state.categories);
+    const userProgress = useAppStore(state => state.userProgress);
+    const setUser = useAppStore(state => state.setUser);
     const location = useLocation();
     const navigate = useNavigate();
     const [nodeSearch, setNodeSearch] = useState("");

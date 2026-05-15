@@ -4,9 +4,10 @@ import { auth, isSignInWithEmailLink, signInWithEmailLink } from "@/lib/firebase
 import { useAppStore } from "@/store/useAppStore";
 import { App } from "@capacitor/app";
 import { toast } from "sonner";
+import { loadApiKeys } from "@/lib/key-vault-service";
 
 export const AuthWrapper = ({ children }: { children: React.ReactNode }) => {
-    const { setUser, loadFromCloud, syncToCloud } = useAppStore();
+    const { setUser, loadFromCloud, syncToCloud, setAISettings, aiSettings } = useAppStore();
 
     // 1. Listen for Auth Changes & Load Data
     useEffect(() => {
@@ -17,6 +18,22 @@ export const AuthWrapper = ({ children }: { children: React.ReactNode }) => {
                 setUser(userData);
                 console.log("☁️ User logged in, loading cloud data...");
                 await loadFromCloud(userData);
+
+                // 🔐 Load encrypted API keys from Firestore vault
+                try {
+                    console.log("🔑 Loading API keys from secure vault...");
+                    const vault = await loadApiKeys(uid);
+                    if (Object.keys(vault).some(k => k !== 'updatedAt' && (vault as any)[k])) {
+                        setAISettings({
+                            groqApiKey: vault.groqKey || aiSettings.groqApiKey,
+                            openaiApiKey: vault.openaiKey || aiSettings.openaiApiKey,
+                            youtubeApiKey: vault.youtubeKey || aiSettings.youtubeApiKey,
+                        });
+                        console.log("✅ API keys loaded from vault into store.");
+                    }
+                } catch (err) {
+                    console.warn("⚠️ Could not load keys from vault:", err);
+                }
             } else {
                 setUser(null);
                 console.log("👋 User logged out.");
@@ -25,6 +42,7 @@ export const AuthWrapper = ({ children }: { children: React.ReactNode }) => {
 
         return () => unsubscribe();
     }, [setUser, loadFromCloud]);
+
     
     // 2. Listen for Deep Links (Firebase Email Link Auth)
     useEffect(() => {

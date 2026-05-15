@@ -67,13 +67,16 @@ export interface AppState {
     quizResults: QuizResult[]; // New: Store quiz attempts
     theme: 'light' | 'dark';
     aiSettings: {
-        provider: 'openai' | 'groq' | 'gemini';
+        provider: 'openai' | 'groq';
         apiKey: string; // @deprecated - kept for backward compatibility
         openaiApiKey?: string;
         groqApiKey?: string;
         model: string;
         baseUrl?: string;
         youtubeApiKey?: string;
+        youtubeOAuthToken?: string;
+        youtubeOAuthEmail?: string;
+        youtubeTokenExpiry?: number;
     };
 
     // Enhancement states
@@ -273,8 +276,11 @@ export const useAppStore = create<AppState>()(
                 provider: 'openai', // Default preference
                 apiKey: '',
                 openaiApiKey: '',
-
+                groqApiKey: '',
                 model: 'gpt-4o-mini',
+                youtubeOAuthToken: undefined,
+                youtubeOAuthEmail: undefined,
+                youtubeTokenExpiry: undefined,
             },
 
             // Enhancement initial states

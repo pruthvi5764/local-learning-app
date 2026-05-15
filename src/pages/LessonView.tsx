@@ -10,12 +10,13 @@ import { fetchTranscript } from "@/lib/video-transcript-service";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { voiceService } from "@/lib/voice-service";
-import {
+import { ProductivityAnalyticsModal } from "@/components/ui/ProductivityAnalyticsModal";
+import { 
     ArrowLeft, CheckCircle2, ChevronLeft, ChevronRight, Code,
     Edit2, GraduationCap, Layout, Loader2, Maximize, Menu, MessageSquare, Minimize,
     Moon, MoreVertical, Move, PenTool, Search, Settings, Share2, Sparkles,
     Star, Sun, Video, Volume2, VolumeX, X, BookOpen, BrainCircuit, ArrowRight, CheckCircle, Bot, Download,
-    Mic, Globe2
+    Mic, Globe2, BarChart3
 } from "lucide-react";
 import { motion } from "framer-motion";
 
@@ -906,38 +907,41 @@ export default function LessonView() {
                     </div>
 
                     {/* Right: Appearance Settings & Code Studio */}
-                    <LessonControls
-                        isSketching={isSketching}
-                        isCodingRelated={isCodingRelated}
-                        onOpenCodeEditor={() => {
-                            setCodeEditorInitialCode("// Write your code here...");
-                            setCodeEditorLanguage("javascript");
-                            setIsCodeEditorOpen(true);
-                        }}
-                        voices={voices}
-                        selectedVoice={selectedVoice}
-                        onVoiceChange={(v) => updateVoiceSettings({ selectedVoice: v })}
-                        fontSize={fontSize}
-                        onFontSizeChange={setFontSize}
-                        fontSerif={fontSerif}
-                        onFontSerifChange={setFontSerif}
-                        bgColor={bgColor}
-                        onBgColorChange={handleBgColorChange}
-                        onDesktopTabChange={setDesktopTab}
-                        theme={theme}
-                        onThemeChange={setTheme}
-                        activeMobileTab={activeMobileTab}
-                        setActiveMobileTab={(tab) => setActiveMobileTab(tab as any)}
-                        currentNote={currentNote}
-                        onGenerateNote={handleGenerateNote}
-                        targetLanguage={targetLanguage}
-                        onTargetLanguageChange={handleLanguageChange}
-                        isTranslating={isTranslating}
-                        translationTone={translationTone}
-                        onTranslationToneChange={setTranslationTone}
-                        onToggleReadAloud={handleToggleSpeech}
-                        isSpeaking={isSpeaking}
-                    />
+                    <div className="flex items-center gap-3">
+                        <ProductivityAnalyticsModal />
+                        <LessonControls
+                            isSketching={isSketching}
+                            isCodingRelated={isCodingRelated}
+                            onOpenCodeEditor={() => {
+                                setCodeEditorInitialCode("// Write your code here...");
+                                setCodeEditorLanguage("javascript");
+                                setIsCodeEditorOpen(true);
+                            }}
+                            voices={voices}
+                            selectedVoice={selectedVoice}
+                            onVoiceChange={(v) => updateVoiceSettings({ selectedVoice: v })}
+                            fontSize={fontSize}
+                            onFontSizeChange={setFontSize}
+                            fontSerif={fontSerif}
+                            onFontSerifChange={setFontSerif}
+                            bgColor={bgColor}
+                            onBgColorChange={handleBgColorChange}
+                            onDesktopTabChange={setDesktopTab}
+                            theme={theme}
+                            onThemeChange={setTheme}
+                            activeMobileTab={activeMobileTab}
+                            setActiveMobileTab={(tab) => setActiveMobileTab(tab as any)}
+                            currentNote={currentNote}
+                            onGenerateNote={handleGenerateNote}
+                            targetLanguage={targetLanguage}
+                            onTargetLanguageChange={handleLanguageChange}
+                            isTranslating={isTranslating}
+                            translationTone={translationTone}
+                            onTranslationToneChange={setTranslationTone}
+                            onToggleReadAloud={handleToggleSpeech}
+                            isSpeaking={isSpeaking}
+                        />
+                    </div>
                 </div>
 
                 {/* ---------------------------------------------------- */}
@@ -1218,6 +1222,7 @@ export default function LessonView() {
                     </div>
 
                     <div className="flex items-center gap-1 w-1/4 justify-end">
+                        <ProductivityAnalyticsModal />
                         <Button
                             variant="ghost"
                             size="icon"
